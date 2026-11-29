@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0a1216">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>장마감 대기실 · 아이렌 관제실 3D</title>
+<link rel="stylesheet" href="./style.css">
+<main data-theme="IREN">
+<header><a href="./" class="brand"><span aria-hidden="true">◐</span> 장마감 대기실</a><button id="share">방 링크 복사 ↗</button></header>
+<nav aria-label="종목방">
+<button data-room="IREN">아이렌 <small>IREN</small></button><button data-room="SOXL">반도체 <small>SOXL</small></button><button data-room="TSLA">테슬라 <small>TSLA</small></button>
+</nav>
+<div class="intro">
+  <div><h1 id="title">아이렌 관제실</h1><p id="place" aria-live="polite"></p><p id="charge-status" aria-live="polite" hidden></p><span class="avatar-badge" id="wafer-badge" hidden>✦ 웨이퍼 검사 인증</span> <span class="avatar-badge" id="charge-badge" hidden>⚡ 퍼펙트 충전</span></div>
+  <div id="presence" aria-live="polite">대기실 연결 중</div>
+</div>
+<section class="scene" aria-labelledby="title" aria-describedby="walk-hint" tabindex="0">
+  <canvas id="room-view" aria-hidden="true"></canvas>
+  <div class="scene-tip" id="scene-tip" aria-hidden="true">화면 끌어 시점 회전 · 바닥 탭해서 걷기</div>
+  <div class="scene-loading" id="scene-loading">관제실 조명을 켜는 중…</div>
+</section>
+<div id="doors" role="group" aria-label="이동할 공간"></div>
+<div class="movement">
+  <p id="walk-hint">화면을 끌어 시점 회전 · 바닥을 눌러 이동</p>
+  <div class="direction-pad" role="group" aria-label="이동 방향">
+    <button data-direction="ArrowLeft" aria-label="왼쪽으로 이동">←</button>
+    <button data-direction="ArrowUp" aria-label="앞으로 이동">↑</button>
+    <button data-direction="ArrowDown" aria-label="뒤로 이동">↓</button>
+    <button data-direction="ArrowRight" aria-label="오른쪽으로 이동">→</button>
+  </div>
+</div>
+<div class="actions"><button id="sigh">🌬️ 열 식히기</button><button id="drink"><span aria-hidden="true">☕</span> 커피 마시기</button><button id="coffee"><span aria-hidden="true">↗</span> 커피 건네기</button></div>
+<button id="mission-start" type="button" hidden></button>
+<section id="mission-panel" aria-labelledby="mission-title" hidden></section>
+<div id="reaction" role="status"></div>
+<p id="status" role="status"></p>
+</main>
+<script type="module" src="./app.js"></script>
+</html>
