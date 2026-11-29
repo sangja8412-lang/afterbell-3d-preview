@@ -284,9 +284,10 @@ function enterZone(next, announce = true) {
   charYaw = room.spawn.yaw;
   // 방마다 첫 장면의 카메라 구도를 지정할 수 있다(없으면 기본 추적 시점).
   view.yaw = room.view?.yaw ?? 0;
-  view.pitch = room.view?.pitch ?? 0.2;
   const tall = camera.aspect < 0.62;
-  view.distance = room.view?.distance ?? (zone === 0 ? (tall ? 5.4 : 4.9) : (tall ? 4.7 : 4.2));
+  view.pitch = (room.view?.pitch ?? 0.2) + (tall ? 0.04 : 0);
+  const baseDistance = room.view?.distance ?? (zone === 0 ? 4.9 : 4.2);
+  view.distance = tall ? baseDistance * 1.22 : baseDistance;
   stationTrip = undefined;
   activeAction = undefined;
   speed = 0;
@@ -307,7 +308,7 @@ function enterZone(next, announce = true) {
       if (door.zone === 0) enterZone(0);
       else {
         target.x = door.x;
-        target.z = door.z - 1.1;
+        target.z = door.z - 0.55;
       }
     });
     doorsBar.append(button);
@@ -688,10 +689,10 @@ function frame(nowMs) {
     }
   }
 
-  // 문 앞에 닿으면 공간 전환
+  // 문 앞에 닿으면 공간 전환 — 문은 걷기 경계 바깥에 있어 반경을 넉넉히 둔다
   if (room?.doors.length) {
     for (const door of room.doors) {
-      if (Math.hypot(player.x - door.x, player.z - door.z) < 0.9) {
+      if (Math.hypot(player.x - door.x, player.z - door.z) < 1.35) {
         if (door.zone !== zone) {
           enterZone(door.zone === 0 ? 0 : door.zone);
         } else if (door.zone === 0 && zone !== 0) {
@@ -726,6 +727,8 @@ function frame(nowMs) {
   // 캐릭터
   capybara.root.position.set(player.x, 0, player.z);
   capybara.root.rotation.y = charYaw;
+  // 카메라가 벽에 물려 캐릭터에 바짝 붙으면 몸을 가려 시야를 가리지 않는다
+  capybara.root.visible = camPosition.distanceTo(cameraLook) > 1.35;
   const pose = poseFor(now);
   capybara.update(dt, now, { pose, speed });
   badgeGroup.rotation.y = -charYaw;

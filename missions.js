@@ -378,6 +378,9 @@ export function showChargeGame(spot,finishCharging) {
   });
   action.classList.add('charge-stop');
 
+  const header = element('div','','mission-header');
+  header.append(title, button('닫기',() => { hideChargeGame(); }));
+
   function draw() {
     dial.style.setProperty('--fill',progress*3.6 + 'deg');
     readout.textContent = Math.round(progress) + '%';
@@ -393,7 +396,7 @@ export function showChargeGame(spot,finishCharging) {
     frame = requestAnimationFrame(tick);
   }
 
-  panel.replaceChildren(title,rules,dial,action,status,rewards);
+  panel.replaceChildren(header, rules, dial, action, status, rewards);
   panel.hidden = false;
   panel.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
 }

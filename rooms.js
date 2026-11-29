@@ -1306,7 +1306,7 @@ function makeLounge(THREE, palette) {
   return {
     group,
     bounds: { minX: -5.1, maxX: 5.1, minZ: 0.7, maxZ: 12.3, height },
-    spawn: { x: 0, z: 2.2, yaw: 0 },
+    spawn: { x: 0, z: 5.2, yaw: 0 },
     colliders: [
       { minX: -1.6, maxX: 1.6, minZ: 8.0, maxZ: 9.1, h: 1.1 },
       { minX: -0.9, maxX: 0.9, minZ: 6.2, maxZ: 7.2, h: 0.6 },
@@ -1382,7 +1382,7 @@ function makeViewRoom(THREE, palette) {
   return {
     group,
     bounds: { minX: -5.6, maxX: 5.6, minZ: 0.7, maxZ: length - 1.7, height },
-    spawn: { x: 0, z: 2.2, yaw: 0 },
+    spawn: { x: 0, z: 5.2, yaw: 0 },
     colliders: [
       { minX: -1.6, maxX: 1.6, minZ: length - 2.95, maxZ: length - 2.2, h: 0.6 },
     ],

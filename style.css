@@ -78,7 +78,7 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
 
 /* --------------------------------- 유리 --------------------------------- */
 .glass {
-  background: linear-gradient(180deg, rgba(38, 52, 58, .58), rgba(9, 17, 22, .68));
+  background: linear-gradient(180deg, rgba(30, 44, 50, .74), rgba(7, 14, 19, .8));
   -webkit-backdrop-filter: blur(20px) saturate(150%);
   backdrop-filter: blur(20px) saturate(150%);
   border: 1px solid rgba(255, 255, 255, .15);
@@ -262,7 +262,7 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
 #mission-panel {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 32;
   max-height: 78dvh; overflow-y: auto; -webkit-overflow-scrolling: touch;
-  padding: 10px 16px calc(env(safe-area-inset-bottom, 0px) + 18px);
+  padding: 10px 16px calc(env(safe-area-inset-bottom, 0px) + 24px);
   border-radius: 26px 26px 0 0;
   border: 1px solid rgba(255, 255, 255, .16); border-bottom: 0;
   background: linear-gradient(180deg, rgba(26, 38, 44, .97), rgba(8, 14, 19, .98));
@@ -280,9 +280,10 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
 .mission-header { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .mission-header h2 { margin: 0; font-size: 16px; font-weight: 750; letter-spacing: -.03em; color: #f6fbff; }
 .mission-header button {
-  flex-shrink: 0; width: 32px; height: 32px; border-radius: 999px;
+  flex-shrink: 0; min-width: 46px; height: 32px; padding: 0 12px;
+  border-radius: 999px; white-space: nowrap;
   border: 1px solid rgba(255, 255, 255, .16); background: rgba(255, 255, 255, .07);
-  font-size: 11px; font-weight: 700; color: #dbe7e9;
+  font-size: 11.5px; font-weight: 700; color: #dbe7e9;
 }
 #mission-panel p { margin: 8px 0; font-size: 12px; line-height: 1.55; color: #d9e3e0; }
 
@@ -303,6 +304,9 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
   background: var(--rack-color, #344e4a); border: 1px solid rgba(255, 255, 255, .45);
 }
 .rack-clock { width: 100%; height: 8px; margin: 8px 0 2px; accent-color: #8fe9d0; border-radius: 999px; }
+.rack-clock::-webkit-progress-bar { background: rgba(255, 255, 255, .12); border-radius: 999px; }
+.rack-clock::-webkit-progress-value { background: #8fe9d0; border-radius: 999px; }
+.rack-clock::-moz-progress-bar { background: #8fe9d0; border-radius: 999px; }
 .rack-controls { grid-template-columns: repeat(3, minmax(0, 1fr)); margin-top: 8px; }
 .rack-controls button { min-height: 56px; background: #10201c; border-color: rgba(140, 187, 175, .36); color: #d6ebe4; border-radius: 13px; }
 .rack-controls button[data-color] { background: var(--rack-color); border-color: rgba(255, 255, 255, .45); }
