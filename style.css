@@ -53,8 +53,7 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
 }
 
 .scene-tip {
-  position: absolute; left: 50%; bottom: calc(env(safe-area-inset-bottom, 0px) + 132px);
-  transform: translateX(-50%);
+  position: absolute; right: 12px; bottom: calc(env(safe-area-inset-bottom, 0px) + 134px);
   padding: 7px 13px; border-radius: 999px;
   background: rgba(6, 14, 18, .62); border: 1px solid rgba(255, 255, 255, .12);
   color: #d9e8ea; font-size: 10.5px; letter-spacing: -.01em; white-space: nowrap;
@@ -360,5 +359,7 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
 @media (min-width: 560px) {
   .hud { left: 50%; transform: translateX(-50%); width: min(560px, 100vw); }
   .dock { left: 50%; transform: translateX(-50%); width: min(560px, calc(100vw - 24px)); }
+  .joystick { left: calc(50% - 264px); }
+  .scene-tip { left: 50%; right: auto; transform: translateX(-50%); }
   .toast { top: calc(env(safe-area-inset-top, 0px) + 128px); }
 }

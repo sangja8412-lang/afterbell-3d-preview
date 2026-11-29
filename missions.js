@@ -1,4 +1,4 @@
-import { equipBadge, playAction, updateStationProgress, visitStation, setRackFailure } from './walk.js?v=20261130d';
+import { equipBadge, playAction, updateStationProgress, visitStation, setRackFailure } from './walk.js?v=20261130e';
 
 const start = document.querySelector('#mission-start');
 const panel = document.querySelector('#mission-panel');
