@@ -227,6 +227,18 @@ function labelSprite(THREE, text, { color = '#d9f6ff', bg = 'rgba(8,20,26,0.82)'
   return sprite;
 }
 
+// 바닥 빛 웅덩이 — 천장 다운라이트가 바닥에 떨어뜨리는 부드러운 빛.
+function lightPoolTexture(THREE) {
+  return canvasTexture(THREE, 128, 128, (ctx, w, h) => {
+    const gradient = ctx.createRadialGradient(w / 2, h / 2, 2, w / 2, h / 2, w / 2 - 2);
+    gradient.addColorStop(0, 'rgba(226,244,255,0.55)');
+    gradient.addColorStop(0.38, 'rgba(180,226,246,0.26)');
+    gradient.addColorStop(1, 'rgba(140,200,230,0)');
+    ctx.fillStyle = gradient;
+    ctx.fillRect(0, 0, w, h);
+  }, { clamp: true });
+}
+
 function disposeTree(root) {
   root.traverse(object => {
     if (object.geometry) object.geometry.dispose();
@@ -303,8 +315,12 @@ function buildRack(THREE, context, { spot, side, z }) {
   const h = 2.34;
   const frontX = -side * (w / 2 + 0.001);
 
-  // 몸체
-  addBox(rack, THREE, w, h, d, materials.rackBody, 0, h / 2, 0);
+  // 몸체 — 앞면이 유리 도어라 서버 유닛과 LED가 보이도록 껍데기만 세운다.
+  addBox(rack, THREE, 0.05, h, d, materials.rackBody, side * (w / 2 - 0.03), h / 2, 0);          // 뒷판
+  addBox(rack, THREE, w, h, 0.05, materials.rackBody, 0, h / 2, -d / 2 + 0.03);                  // 옆판
+  addBox(rack, THREE, w, h, 0.05, materials.rackBody, 0, h / 2, d / 2 - 0.03);
+  addBox(rack, THREE, w, 0.06, d, materials.rackBody, 0, h - 0.03, 0, { cast: false });         // 천장판
+  addBox(rack, THREE, w, 0.09, d, materials.rackBody, 0, 0.045, 0);                             // 바닥판
   addBox(rack, THREE, w + 0.06, 0.09, d + 0.06, materials.rackTrim, 0, 0.045, 0);
   addBox(rack, THREE, w + 0.06, 0.07, d + 0.06, materials.rackTrim, 0, h - 0.02, 0);
   addBox(rack, THREE, w + 0.02, 0.05, d + 0.02, materials.rackTrim, 0, h * 0.5, 0);
@@ -326,11 +342,13 @@ function buildRack(THREE, context, { spot, side, z }) {
   rack.add(perforation);
 
   // 내부 서버 유닛 + LED
+  // LED는 도어 바로 뒤(문 안쪽 4cm)에 유닛마다 3개씩, 랙 전면 폭에 고르게 펼친다.
   const unitCount = 13;
   const ledPerUnit = 3;
+  const ledX = frontX + side * 0.04;
   const unitGeo = new THREE.BoxGeometry(0.52, 0.1, d - 0.24);
   const unitMesh = new THREE.InstancedMesh(unitGeo, materials.serverUnit, unitCount);
-  const ledMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(0.02, 0.022, 0.032), materials.ledBase, unitCount * ledPerUnit);
+  const ledMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(0.024, 0.022, 0.07), materials.ledBase, unitCount * ledPerUnit);
   const matrix = new THREE.Matrix4();
   const colors = [];
   const palette = [new THREE.Color(0x39e2ff), new THREE.Color(0x42f6b0), new THREE.Color(0x9fe3ff), new THREE.Color(0xffc26b)];
@@ -340,10 +358,10 @@ function buildRack(THREE, context, { spot, side, z }) {
     unitMesh.setMatrixAt(i, matrix);
     for (let l = 0; l < ledPerUnit; l++) {
       const idx = i * ledPerUnit + l;
-      matrix.makeTranslation(side * 0.2 - side * 0.16 - side * 0.06, y + 0.03, -d / 2 + 0.32 + l * 0.1);
+      matrix.makeTranslation(ledX, y + 0.02, (l - 1) * 0.55);
       ledMesh.setMatrixAt(idx, matrix);
       const color = palette[(i + l * 2 + (spot % 4)) % palette.length].clone();
-      color.multiplyScalar(0.55 + Math.random() * 0.7);
+      color.multiplyScalar(0.8 + Math.random() * 0.5);
       ledMesh.setColorAt(idx, color);
       colors.push({ base: color.clone(), level: 1, phase: Math.random() * Math.PI * 2 });
     }
@@ -351,6 +369,17 @@ function buildRack(THREE, context, { spot, side, z }) {
   unitMesh.castShadow = false;
   ledMesh.frustumCulled = false;
   rack.add(unitMesh, ledMesh);
+
+  // 도어 가장자리 상태등 라인 — 어두운 통로에서 랙 윤곽을 읽게 한다.
+  const edgeGlow = new THREE.Mesh(
+    new THREE.BoxGeometry(0.03, h - 0.34, 0.035),
+    new THREE.MeshBasicMaterial({ color: 0x4fd3f5, toneMapped: false, transparent: true, opacity: 0.5 }),
+  );
+  edgeGlow.position.set(frontX + side * 0.03, h / 2, -d / 2 + 0.1);
+  rack.add(edgeGlow);
+  const edgeGlowB = edgeGlow.clone();
+  edgeGlowB.position.z = d / 2 - 0.1;
+  rack.add(edgeGlowB);
 
   // 상단 상태등 3개
   const statusLights = [];
@@ -374,11 +403,20 @@ function buildRack(THREE, context, { spot, side, z }) {
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
   geometry.setAttribute('color', new THREE.BufferAttribute(sparkColors, 3));
+  const sparkMap = canvasTexture(THREE, 64, 64, (ctx, w, h) => {
+    const glow = ctx.createRadialGradient(w / 2, h / 2, 1, w / 2, h / 2, w / 2);
+    glow.addColorStop(0, 'rgba(255,255,255,1)');
+    glow.addColorStop(0.32, 'rgba(255,224,178,0.7)');
+    glow.addColorStop(1, 'rgba(255,150,70,0)');
+    ctx.fillStyle = glow;
+    ctx.fillRect(0, 0, w, h);
+  });
   const sparks = new THREE.Points(geometry, new THREE.PointsMaterial({
-    size: 0.055, vertexColors: true, transparent: true, depthWrite: false,
+    size: 0.055, map: sparkMap, vertexColors: true, transparent: true, depthWrite: false,
     blending: THREE.AdditiveBlending, sizeAttenuation: true, opacity: 0.95,
   }));
   sparks.frustumCulled = false;
+  sparks.renderOrder = 3;
   rack.add(sparks);
 
   return {
@@ -386,6 +424,7 @@ function buildRack(THREE, context, { spot, side, z }) {
     velocities: new Float32Array(COUNT * 3),
     life: new Float32Array(COUNT),
     frontX: x + frontX,
+    frontLocal: frontX,
     shutdownAt: Number.POSITIVE_INFINITY,
     lastLed: -1,
     flashLight,
@@ -398,16 +437,16 @@ function makeIrenRoom(THREE, options) {
   const reduced = options?.reducedMotion ?? false;
 
   const floorMap = concreteTexture(THREE);
-  const wallMap = wallTexture(THREE, '#18232a');
+  const wallMap = wallTexture(THREE, '#243440');
   const materials = {
-    floor: new THREE.MeshStandardMaterial({ map: floorMap, color: 0x9fb2ba, roughness: 0.26, metalness: 0.62, envMapIntensity: 1.1 }),
-    wall: new THREE.MeshStandardMaterial({ map: wallMap, color: 0x8ea0aa, roughness: 0.72, metalness: 0.28 }),
-    ceiling: new THREE.MeshStandardMaterial({ color: 0x18222a, roughness: 0.85, metalness: 0.2 }),
-    rackBody: new THREE.MeshStandardMaterial({ color: 0x252f36, roughness: 0.42, metalness: 0.78, envMapIntensity: 0.9 }),
-    rackTrim: new THREE.MeshStandardMaterial({ color: 0x39474f, roughness: 0.3, metalness: 0.9 }),
-    rackFrame: new THREE.MeshStandardMaterial({ color: 0x11181d, roughness: 0.36, metalness: 0.85 }),
-    rackGlass: new THREE.MeshPhysicalMaterial({ color: 0x9fd6e4, roughness: 0.06, metalness: 0, transparent: true, opacity: 0.13, envMapIntensity: 1.6 }),
-    rackMesh: new THREE.MeshStandardMaterial({ map: rackDoorTexture(THREE), color: 0x2a353c, roughness: 0.5, metalness: 0.8, transparent: true, opacity: 0.82 }),
+    floor: new THREE.MeshStandardMaterial({ map: floorMap, color: 0xc3d5dd, roughness: 0.2, metalness: 0.5, envMapIntensity: 1.7 }),
+    wall: new THREE.MeshStandardMaterial({ map: wallMap, color: 0xb9ccd6, roughness: 0.78, metalness: 0.2 }),
+    ceiling: new THREE.MeshStandardMaterial({ color: 0x223039, roughness: 0.85, metalness: 0.2 }),
+    rackBody: new THREE.MeshStandardMaterial({ color: 0x3a4750, roughness: 0.45, metalness: 0.62, envMapIntensity: 1.3 }),
+    rackTrim: new THREE.MeshStandardMaterial({ color: 0x4b5a63, roughness: 0.3, metalness: 0.9 }),
+    rackFrame: new THREE.MeshStandardMaterial({ color: 0x1a2329, roughness: 0.36, metalness: 0.85 }),
+    rackGlass: new THREE.MeshPhysicalMaterial({ color: 0x9fd6e4, roughness: 0.06, metalness: 0, transparent: true, opacity: 0.18, envMapIntensity: 1.8 }),
+    rackMesh: new THREE.MeshStandardMaterial({ map: rackDoorTexture(THREE), color: 0x2a353c, roughness: 0.5, metalness: 0.8, transparent: true, opacity: 0.62 }),
     serverUnit: new THREE.MeshStandardMaterial({ color: 0x1a2228, roughness: 0.55, metalness: 0.6 }),
     ledBase: new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }),
     strip: new THREE.MeshBasicMaterial({ color: 0xbdf4ff, toneMapped: false }),
@@ -450,6 +489,36 @@ function makeIrenRoom(THREE, options) {
     addBox(group, THREE, 0.36, 0.07, 12.5, beamMat, x, height - 0.2, 9.4, { cast: false });
     addBox(group, THREE, 0.3, 0.03, 12.3, materials.strip, x, height - 0.24, 9.4, { cast: false });
   }
+
+  // 통로 천장 다운라이트 — 실제 점광과 바닥 빛 웅덩이로 관제실을 밝힌다.
+  const poolTexture = lightPoolTexture(THREE);
+  const poolMaterial = new THREE.MeshBasicMaterial({
+    map: poolTexture, transparent: true, opacity: 0.22, depthWrite: false,
+    blending: THREE.AdditiveBlending, toneMapped: false,
+  });
+  const downlights = [];
+  for (const z of [3.4, 7.4, 11.4, 15.4]) {
+    const fixture = new THREE.Mesh(new THREE.CircleGeometry(0.3, 22), new THREE.MeshBasicMaterial({ color: 0xeaf7ff, toneMapped: false }));
+    fixture.rotation.x = Math.PI / 2;
+    fixture.position.set(0, height - 0.06, z);
+    group.add(fixture);
+    const light = new THREE.PointLight(0xd6efff, 34, 12, 2);
+    light.position.set(0, height - 0.4, z);
+    group.add(light);
+    downlights.push(light);
+    // 카메라 바로 앞 바닥까지 빛 웅더이를 깔면 과하게 밝으므로 앞쪽 두 줄만 깐다.
+    if (z <= 12.2) {
+      const pool = new THREE.Mesh(new THREE.PlaneGeometry(3.6, 3.6), poolMaterial);
+      pool.rotation.x = -Math.PI / 2;
+      pool.position.set(0, 0.022, z);
+      group.add(pool);
+    }
+  }
+
+  // 출입구 웰컴 라이트 — 멀리서도 문과 사인을 읽게 한다.
+  const entryLight = new THREE.PointLight(0xffe0b4, 16, 6, 2);
+  entryLight.position.set(0, 2.5, 1.1);
+  group.add(entryLight);
 
   // 바닥 냉기 통로 라인
   for (const x of [-1.22, 1.22]) {
@@ -584,8 +653,8 @@ function makeIrenRoom(THREE, options) {
     addBox(group, THREE, 0.02, 0.3, 1.3, materials.stripDim, -4.84, height - 0.44, z, { cast: false });
   }
 
-  // 랙 6대
-  const zRows = [5.4, 9.2, 13.0];
+  // 랙 6대 — 문 쪽에서 들어다보면 세 줄이 모두 시야에 들어오게 간격을 맞췄다.
+  const zRows = [5.0, 8.8, 12.6];
   const racks = [];
   const stations = [];
   let spot = 1;
@@ -631,8 +700,8 @@ function makeIrenRoom(THREE, options) {
 
     for (const rack of racks) {
       const order = rack.spot - 1;
-      const shutdownAt = failure ? order * 0.16 : Number.POSITIVE_INFINITY;
-      const offAt = failure ? clamp((elapsed - shutdownAt) / 0.22, 0, 1) : 0;
+      const shutdownAt = failure ? order * 0.3 : Number.POSITIVE_INFINITY;
+      const offAt = failure ? clamp((elapsed - shutdownAt) / 0.3, 0, 1) : 0;
 
       // LED 깜빡임
       if (time - rack.lastLed > 0.11) {
@@ -660,29 +729,29 @@ function makeIrenRoom(THREE, options) {
         }
       });
 
-      // 스파크
-      if (failure && elapsed >= shutdownAt && elapsed < shutdownAt + 0.85) {
+      // 스파크 — 상호작용 중인 랙의 도어 앞 통로 쪽에서 튀어 오른다.
+      if (failure && rack.spot === frame.workingSpot && elapsed >= shutdownAt && elapsed < shutdownAt + 2.2) {
         const positions = rack.sparks.geometry.attributes.position.array;
         const colors = rack.sparks.geometry.attributes.color.array;
         if (!rack.burstAt || time - rack.burstAt > 0.055) {
           rack.burstAt = time;
-          for (let i = 0; i < 26; i++) {
+          for (let i = 0; i < 14; i++) {
             const idx = Math.floor(Math.random() * (positions.length / 3));
-            positions[idx * 3] = 0;
-            positions[idx * 3 + 1] = (Math.random() - 0.5) * 0.9 + 0.2;
-            positions[idx * 3 + 2] = (Math.random() - 0.5) * 1.4;
-            rack.velocities[idx * 3] = (Math.random() * 0.7 + 0.2) * (Math.random() > 0.5 ? 1 : -1);
-            rack.velocities[idx * 3 + 1] = Math.random() * 1.6 + 0.4;
-            rack.velocities[idx * 3 + 2] = (Math.random() - 0.5) * 1.1;
-            rack.life[idx] = 0.4 + Math.random() * 0.45;
+            positions[idx * 3] = rack.frontLocal - rack.side * 0.06 + (Math.random() - 0.5) * 0.16;
+            positions[idx * 3 + 1] = 0.35 + Math.random() * 1.7;
+            positions[idx * 3 + 2] = (Math.random() - 0.5) * 1.5;
+            rack.velocities[idx * 3] = -rack.side * (0.5 + Math.random() * 1.1);
+            rack.velocities[idx * 3 + 1] = Math.random() * 1.8 + 0.5;
+            rack.velocities[idx * 3 + 2] = (Math.random() - 0.5) * 1.2;
+            rack.life[idx] = 0.35 + Math.random() * 0.5;
             colors[idx * 3] = 1;
             colors[idx * 3 + 1] = 0.72 + Math.random() * 0.25;
             colors[idx * 3 + 2] = 0.32;
           }
           rack.sparks.geometry.attributes.color.needsUpdate = true;
           if (rack.flashLight) {
-            rack.flashLight.position.set(rack.frontX, 1.3, rack.z);
-            rack.flashLight.intensity = 7;
+            rack.flashLight.position.set(rack.frontX, 1.4, rack.z);
+            rack.flashLight.intensity = 9;
           }
         }
         for (let i = 0; i < rack.life.length; i++) {
@@ -710,6 +779,10 @@ function makeIrenRoom(THREE, options) {
     }
     if (flashLight.intensity > 0) flashLight.intensity = Math.max(0, flashLight.intensity - frame.dt * 22);
 
+    // 셧다운 순간 관제실 조명이 잠시 흔들린다(전력 강하 연출).
+    const dip = failure && elapsed < 2.0 ? 0.28 + Math.random() * 0.4 : 1;
+    for (const light of downlights) light.intensity = 34 * dip;
+
     // 진행 중인 랙 표시
     const working = frame.workingSpot;
     for (const station of stations) {
@@ -725,7 +798,8 @@ function makeIrenRoom(THREE, options) {
   return {
     group, racks,
     bounds: { minX: -5.6, maxX: 5.6, minZ: 0.7, maxZ: 17.3, height },
-    spawn: { x: 0, z: 2.4, yaw: 0 },
+    spawn: { x: 0, z: 12.3, yaw: Math.PI },
+    view: { yaw: Math.PI, pitch: 0.26, distance: 4.5 },
     colliders,
     stations,
     doors,
@@ -827,6 +901,17 @@ function makeFabRoom(THREE) {
     }
   }
 
+  // 팹 휴게실 천장등 — 어두운 생산동에서도 검사대와 통로가 보이게.
+  for (const z of [4.2, 8.6, 13.0, 16.4]) {
+    const fixture = new THREE.Mesh(new THREE.CircleGeometry(0.32, 20), new THREE.MeshBasicMaterial({ color: 0xe9dcff, toneMapped: false }));
+    fixture.rotation.x = Math.PI / 2;
+    fixture.position.set(0, height - 0.06, z);
+    group.add(fixture);
+    const light = new THREE.PointLight(0xd8c8ff, 30, 12, 2);
+    light.position.set(0, height - 0.4, z);
+    group.add(light);
+  }
+
   const colliders = benches.map(item => {
     const side = item.bench.position.x > 0 ? 1 : -1;
     const z = item.bench.position.z;
@@ -878,7 +963,8 @@ function makeFabRoom(THREE) {
   return {
     group,
     bounds: { minX: -6.3, maxX: 6.3, minZ: 0.7, maxZ: 17.3, height },
-    spawn: { x: 0, z: 2.4, yaw: 0 },
+    spawn: { x: 0, z: 11.6, yaw: Math.PI },
+    view: { yaw: Math.PI, pitch: 0.26, distance: 4.6 },
     colliders, stations, doors,
     focusPoint: { x: 0, y: 1.7, z: 9 },
     update,
@@ -1100,7 +1186,8 @@ function makeTeslaRoom(THREE) {
   return {
     group,
     bounds: { minX: -7.6, maxX: 7.6, minZ: 0.8, maxZ: 21.2, height },
-    spawn: { x: 0, z: 2.6, yaw: 0 },
+    spawn: { x: 0, z: 15.4, yaw: Math.PI },
+    view: { yaw: Math.PI, pitch: 0.26, distance: 4.6 },
     colliders, stations, doors,
     focusPoint: { x: 0, y: 1.4, z: 10 },
     update,

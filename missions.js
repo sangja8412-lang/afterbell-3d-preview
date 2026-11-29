@@ -1,4 +1,4 @@
-import { equipBadge, playAction, updateStationProgress, visitStation, setRackFailure } from './walk.js';
+import { equipBadge, playAction, updateStationProgress, visitStation, setRackFailure } from './walk.js?v=2';
 
 const start = document.querySelector('#mission-start');
 const panel = document.querySelector('#mission-panel');
@@ -94,7 +94,7 @@ function resetPanel() {
   panel.replaceChildren();
   start.hidden = !current;
   start.disabled = false;
-  if (current) start.textContent = current.name + ' ›';
+  if (current) start.textContent = current.name;
 }
 
 export function configureMission(market,showMessage,requestSpots) {
@@ -133,7 +133,7 @@ function showMission() {
     panel.hidden = true;
     start.hidden = false;
     start.disabled = false;
-    start.textContent = current.name + ' ›';
+    start.textContent = current.name;
     start.focus();
   }));
   const status = element('p','','mission-progress');
@@ -298,7 +298,7 @@ async function beginMission() {
   panel.hidden = true;
   start.hidden = false;
   start.disabled = true;
-  start.textContent = '빈자리 확인 중…';
+  start.textContent = '자리 확인…';
   try {
     const spots = await claim('reserve',market);
     if (market !== room || !spots) return;
@@ -308,7 +308,7 @@ async function beginMission() {
       notify('작업 자리 6개가 모두 사용 중이에요.');
       return;
     }
-    start.textContent = heldSpot + '번 장비로 이동 중…';
+    start.textContent = heldSpot + '번으로 이동';
     visitStation(heldSpot,() => {
       if (heldSpot !== undefined) showMission();
     },() => {

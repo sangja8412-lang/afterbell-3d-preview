@@ -1,40 +1,84 @@
 <!doctype html>
 <html lang="ko">
+<head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#0a1216">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1, user-scalable=no">
+<meta name="theme-color" content="#070d11">
 <meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>장마감 대기실 · 아이렌 관제실 3D</title>
-<link rel="stylesheet" href="./style.css">
-<main data-theme="IREN">
-<header><a href="./" class="brand"><span aria-hidden="true">◐</span> 장마감 대기실</a><button id="share">방 링크 복사 ↗</button></header>
-<nav aria-label="종목방">
-<button data-room="IREN">아이렌 <small>IREN</small></button><button data-room="SOXL">반도체 <small>SOXL</small></button><button data-room="TSLA">테슬라 <small>TSLA</small></button>
-</nav>
-<div class="intro">
-  <div><h1 id="title">아이렌 관제실</h1><p id="place" aria-live="polite"></p><p id="charge-status" aria-live="polite" hidden></p><span class="avatar-badge" id="wafer-badge" hidden>✦ 웨이퍼 검사 인증</span> <span class="avatar-badge" id="charge-badge" hidden>⚡ 퍼펙트 충전</span></div>
-  <div id="presence" aria-live="polite">대기실 연결 중</div>
-</div>
-<section class="scene" aria-labelledby="title" aria-describedby="walk-hint" tabindex="0">
+<link rel="stylesheet" href="./style.css?v=3">
+</head>
+<body>
+<main id="app" data-theme="IREN">
+<section class="scene" aria-label="걸어 다니는 3D 대기실" aria-describedby="walk-hint" tabindex="0">
   <canvas id="room-view" aria-hidden="true"></canvas>
-  <div class="scene-tip" id="scene-tip" aria-hidden="true">화면 끌어 시점 회전 · 바닥 탭해서 걷기</div>
+  <div class="scene-tip" aria-hidden="true">끌어서 둘러보기 · 조이스틱으로 걷기</div>
   <div class="scene-loading" id="scene-loading">관제실 조명을 켜는 중…</div>
 </section>
-<div id="doors" role="group" aria-label="이동할 공간"></div>
-<div class="movement">
-  <p id="walk-hint">화면을 끌어 시점 회전 · 바닥을 눌러 이동</p>
-  <div class="direction-pad" role="group" aria-label="이동 방향">
-    <button data-direction="ArrowLeft" aria-label="왼쪽으로 이동">←</button>
-    <button data-direction="ArrowUp" aria-label="앞으로 이동">↑</button>
-    <button data-direction="ArrowDown" aria-label="뒤로 이동">↓</button>
-    <button data-direction="ArrowRight" aria-label="오른쪽으로 이동">→</button>
+<div class="vignette" aria-hidden="true"></div>
+
+<div class="hud">
+  <header class="hud-top">
+    <div class="glass space-pill">
+      <span class="live-dot" aria-hidden="true"></span>
+      <h1 id="title">아이렌 관제실</h1>
+      <span id="place" class="place">메인</span>
+    </div>
+    <div class="hud-top-right">
+      <span id="presence" class="glass presence" aria-live="polite">연결 중</span>
+      <button id="share" class="glass icon-btn" type="button" aria-label="방 링크 복사" title="방 링크 복사"><span aria-hidden="true">↗</span></button>
+    </div>
+  </header>
+
+  <nav class="glass tabs" aria-label="종목방">
+    <button type="button" data-room="IREN" aria-current="true">아이렌 <small>IREN</small></button>
+    <button type="button" data-room="SOXL">반도체 <small>SOXL</small></button>
+    <button type="button" data-room="TSLA">테슬라 <small>TSLA</small></button>
+  </nav>
+
+  <div class="hud-meta">
+    <span id="charge-status" class="glass mini-pill" aria-live="polite"></span>
+    <span class="avatar-badge" id="wafer-badge" hidden>✦ 웨이퍼 검사 인증</span>
+    <span class="avatar-badge" id="charge-badge" hidden>⚡ 퍼펙트 충전</span>
+  </div>
+  <p id="status" class="hud-status" role="status"></p>
+  <div id="reaction" class="toast" role="status"></div>
+  <p id="walk-hint" class="sr-only">화면을 끌어 시점 회전 · 조이스틱으로 이동 · 바닥을 눌러 이동</p>
+</div>
+
+<div id="joystick" class="joystick" role="application" aria-label="이동 조이스틱">
+  <span class="joy-dot up" aria-hidden="true"></span>
+  <span class="joy-dot right" aria-hidden="true"></span>
+  <span class="joy-dot down" aria-hidden="true"></span>
+  <span class="joy-dot left" aria-hidden="true"></span>
+  <div id="stick" class="stick"></div>
+</div>
+
+<div class="dock glass">
+  <div id="doors" role="group" aria-label="이동할 공간"></div>
+  <div class="actions">
+    <button id="sigh" type="button"><span class="ico" aria-hidden="true">🌬️</span><span class="lbl">열 식히기</span></button>
+    <button id="drink" type="button"><span class="ico" aria-hidden="true">☕</span><span class="lbl">커피 마시기</span></button>
+    <button id="coffee" type="button"><span class="ico" aria-hidden="true">↗</span><span class="lbl">커피 건네기</span></button>
+    <button id="mission-start" type="button" hidden>서버 랙 냉각</button>
   </div>
 </div>
-<div class="actions"><button id="sigh">🌬️ 열 식히기</button><button id="drink"><span aria-hidden="true">☕</span> 커피 마시기</button><button id="coffee"><span aria-hidden="true">↗</span> 커피 건네기</button></div>
-<button id="mission-start" type="button" hidden></button>
+
+<button id="mission-scrim" class="scrim" type="button" aria-label="미션 닫기" hidden></button>
 <section id="mission-panel" aria-labelledby="mission-title" hidden></section>
-<div id="reaction" role="status"></div>
-<p id="status" role="status"></p>
 </main>
-<script type="module" src="./app.js"></script>
+<script>
+  // 콘솔 에러 수집기 — 모바일 검증에서 에러 0건을 확인하는 데 쓴다.
+  window.__afterbellErrors = [];
+  const record = (kind, detail) => {
+    window.__afterbellErrors.push(kind + ': ' + String(detail && detail.stack || detail || 'unknown'));
+  };
+  addEventListener('error', event => record('error', event.error || event.message));
+  addEventListener('unhandledrejection', event => record('rejection', event.reason));
+  const nativeError = console.error.bind(console);
+  console.error = (...args) => { record('console.error', args.join(' ')); nativeError(...args); };
+</script>
+<script type="module" src="./app.js?v=3"></script>
+</body>
 </html>

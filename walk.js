@@ -1,9 +1,9 @@
 // 아이렌 관제실 → SOXL·테슬라로 이어지는 3D 이동·상호작용 엔진.
 // 화면 스와이프로 시점 회전, 바닥 탭으로 걸어 이동, 랙·벽 충돌과 카메라 가림 방지까지 담당한다.
 
-import * as THREE from './vendor/three.module.js';
-import { createCapybara } from './character.js';
-import { buildRoom } from './rooms.js';
+import * as THREE from './vendor/three.module.js?v=2';
+import { createCapybara } from './character.js?v=2';
+import { buildRoom } from './rooms.js?v=2';
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const damp = (current, target, rate, dt) => current + (target - current) * (1 - Math.exp(-rate * dt));
@@ -16,8 +16,8 @@ const sceneEl = document.querySelector('.scene');
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 const scene = new THREE.Scene();
-scene.fog = new THREE.FogExp2(0x070d11, 0.021);
-const camera = new THREE.PerspectiveCamera(56, 1, 0.1, 160);
+scene.fog = new THREE.FogExp2(0x0a141a, 0.0105);
+const camera = new THREE.PerspectiveCamera(58, 1, 0.1, 160);
 let renderer;
 try {
   renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: 'high-performance' });
@@ -31,15 +31,19 @@ if (renderer) {
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.06;
+  renderer.toneMappingExposure = 1.24;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
 }
 
 /* --------------------------------- 조명 --------------------------------- */
 
-const hemi = new THREE.HemisphereLight(0x9fd8ea, 0x1a1410, 0.85);
+// 관제실 실내 조도 — 천장 반사광(hemi)과 바닥 반사 받침(ambient)을 함께 올려
+// 랙 사이 통로가 어둠에 잠기지 않게 한다.
+const hemi = new THREE.HemisphereLight(0xcfe9f7, 0x2c2720, 1.35);
 scene.add(hemi);
-const key = new THREE.DirectionalLight(0xd7ecff, 1.15);
+const ambient = new THREE.AmbientLight(0x354d59, 0.75);
+scene.add(ambient);
+const key = new THREE.DirectionalLight(0xe4f4ff, 1.35);
 key.position.set(7, 12, 4);
 key.castShadow = true;
 key.shadow.mapSize.set(1024, 1024);
@@ -52,10 +56,10 @@ key.shadow.camera.far = 45;
 key.shadow.bias = -0.0009;
 key.shadow.normalBias = 0.02;
 scene.add(key);
-const fill = new THREE.PointLight(0x8fd8ff, 26, 22, 2);
+const fill = new THREE.PointLight(0x9fe2ff, 58, 26, 2);
 fill.position.set(0, 3.2, 9);
 scene.add(fill);
-const lamp = new THREE.PointLight(0xffd9ab, 3.2, 7, 2);
+const lamp = new THREE.PointLight(0xffd9ab, 4.4, 7.5, 2);
 scene.add(lamp);
 
 // 환경 반사 — 어두운 관제실에 천장 라인이 비치는 실내 큐브맵을 절차적으로 만든다
@@ -65,25 +69,25 @@ function buildEnvironment() {
   canvasEl.height = 512;
   const ctx = canvasEl.getContext('2d');
   const gradient = ctx.createLinearGradient(0, 0, 0, 512);
-  gradient.addColorStop(0, '#0d1a22');
-  gradient.addColorStop(0.42, '#111f27');
-  gradient.addColorStop(0.55, '#0a1418');
-  gradient.addColorStop(1, '#05090c');
+  gradient.addColorStop(0, '#254250');
+  gradient.addColorStop(0.42, '#1c3340');
+  gradient.addColorStop(0.55, '#142229');
+  gradient.addColorStop(1, '#0a1116');
   ctx.fillStyle = gradient;
   ctx.fillRect(0, 0, 1024, 512);
   for (let i = 0; i < 7; i++) {
     const x = 60 + i * 145;
     const light = ctx.createLinearGradient(x, 90, x, 210);
-    light.addColorStop(0, 'rgba(190,240,255,0)');
-    light.addColorStop(0.45, 'rgba(185,238,255,0.85)');
-    light.addColorStop(1, 'rgba(90,170,200,0)');
+    light.addColorStop(0, 'rgba(200,246,255,0)');
+    light.addColorStop(0.45, 'rgba(214,248,255,0.95)');
+    light.addColorStop(1, 'rgba(120,200,225,0)');
     ctx.fillStyle = light;
-    ctx.fillRect(x, 90, 18, 130);
-    ctx.fillStyle = 'rgba(120,220,255,0.22)';
-    ctx.fillRect(x - 26, 120, 70, 70);
+    ctx.fillRect(x, 90, 26, 140);
+    ctx.fillStyle = 'rgba(150,232,255,0.3)';
+    ctx.fillRect(x - 34, 116, 94, 84);
   }
-  ctx.fillStyle = 'rgba(255,190,120,0.18)';
-  ctx.fillRect(760, 260, 120, 60);
+  ctx.fillStyle = 'rgba(255,206,150,0.34)';
+  ctx.fillRect(740, 250, 170, 80);
   const texture = new THREE.CanvasTexture(canvasEl);
   texture.mapping = THREE.EquirectangularReflectionMapping;
   texture.colorSpace = THREE.SRGBColorSpace;
@@ -278,18 +282,20 @@ function enterZone(next, announce = true) {
   target.x = player.x;
   target.z = player.z;
   charYaw = room.spawn.yaw;
-  view.yaw = 0;
-  view.pitch = 0.2;
-  view.distance = zone === 0 ? 4.9 : 4.2;
+  // 방마다 첫 장면의 카메라 구도를 지정할 수 있다(없으면 기본 추적 시점).
+  view.yaw = room.view?.yaw ?? 0;
+  view.pitch = room.view?.pitch ?? 0.2;
+  const tall = camera.aspect < 0.62;
+  view.distance = room.view?.distance ?? (zone === 0 ? (tall ? 5.4 : 4.9) : (tall ? 4.7 : 4.2));
   stationTrip = undefined;
   activeAction = undefined;
   speed = 0;
   fill.position.set(room.focusPoint.x, room.focusPoint.y + 1.6, room.focusPoint.z);
-  fill.distance = market === 'TSLA' ? 32 : 24;
-  fill.intensity = market === 'TSLA' ? 20 : 26;
-  hemi.intensity = market === 'TSLA' ? 0.7 : 0.85;
+  fill.distance = market === 'TSLA' ? 34 : 26;
+  fill.intensity = market === 'TSLA' ? 44 : 58;
+  hemi.intensity = market === 'TSLA' ? 1.1 : 1.35;
 
-  placeLabel.textContent = `${market === 'IREN' ? '아이렌 관제실' : market === 'SOXL' ? '웨이퍼 생산동' : '테슬라 충전소'} · ${zone === 0 ? '메인' : zone === 1 ? '라운지' : '전망'}`;
+  placeLabel.textContent = zone === 0 ? '메인' : zone === 1 ? '라운지' : '전망';
 
   // 문 버튼
   doorsBar.replaceChildren();
@@ -312,8 +318,8 @@ function enterZone(next, announce = true) {
     sceneEl.classList.add('scene-flash');
   }
   hint.textContent = zone === 0
-    ? '화면을 끌어 시점 회전 · 바닥을 눌러 이동 · 랙을 누르면 그 앞으로 걸어가요'
-    : '화면을 끌어 시점 회전 · 바닥을 눌러 이동';
+    ? '화면을 끌어 시점 회전 · 조이스틱이나 바닥을 눌러 이동 · 랙을 누르면 그 앞으로 걸어가요'
+    : '화면을 끌어 시점 회전 · 조이스틱이나 바닥을 눌러 이동';
   snapCamera();
 }
 
@@ -443,14 +449,79 @@ sceneEl.addEventListener('keydown', event => {
   event.preventDefault();
   nudge(event.key);
 });
-document.querySelector('.direction-pad')?.addEventListener('keydown', event => {
-  if (!Object.hasOwn(directions, event.key)) return;
-  event.preventDefault();
-  nudge(event.key);
-});
-for (const button of document.querySelectorAll('[data-direction]')) {
-  button.addEventListener('click', () => nudge(button.dataset.direction));
+
+/* ------------------------------- 조이스틱 ------------------------------- */
+// 작은 성당과 같은 원형 가상 조이스틱. 드래그 방향·세기대로 캐릭터를 계속 걷게 한다.
+
+const joystick = { x: 0, y: 0, mag: 0, id: null };
+const joystickPad = document.querySelector('#joystick');
+const joystickKnob = document.querySelector('#stick');
+
+function releaseJoystick() {
+  joystick.x = 0;
+  joystick.y = 0;
+  joystick.mag = 0;
+  joystick.id = null;
+  if (joystickKnob) joystickKnob.style.transform = 'translate(0px, 0px)';
 }
+
+if (joystickPad && joystickKnob) {
+  const follow = event => {
+    if (joystick.id === null || event.pointerId !== joystick.id) return;
+    const rect = joystickPad.getBoundingClientRect();
+    const radius = rect.width * 0.33;
+    let dx = event.clientX - (rect.left + rect.width / 2);
+    let dy = event.clientY - (rect.top + rect.height / 2);
+    const length = Math.hypot(dx, dy);
+    if (length > radius) {
+      dx = (dx / length) * radius;
+      dy = (dy / length) * radius;
+    }
+    joystickKnob.style.transform = `translate(${dx}px, ${dy}px)`;
+    joystick.x = dx / radius;
+    joystick.y = dy / radius;
+    joystick.mag = Math.min(1, length / radius);
+    event.preventDefault();
+  };
+  joystickPad.addEventListener('pointerdown', event => {
+    event.preventDefault();
+    joystick.id = event.pointerId;
+    joystickPad.setPointerCapture?.(event.pointerId);
+    follow(event);
+  });
+  joystickPad.addEventListener('pointermove', follow);
+  for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+    joystickPad.addEventListener(type, releaseJoystick);
+  }
+}
+
+function stickStep(dt) {
+  const forward = -joystick.y;
+  const side = joystick.x;
+  const forwardX = Math.sin(view.yaw);
+  const forwardZ = Math.cos(view.yaw);
+  const rightX = -Math.cos(view.yaw);
+  const rightZ = Math.sin(view.yaw);
+  let dx = forwardX * forward + rightX * side;
+  let dz = forwardZ * forward + rightZ * side;
+  const length = Math.hypot(dx, dz);
+  if (length < 0.001) return;
+  dx /= length;
+  dz /= length;
+  const walkSpeed = 3.15 * clamp(joystick.mag, 0.42, 1);
+  moveStep(dx * walkSpeed * dt, dz * walkSpeed * dt);
+  speed = damp(speed, walkSpeed, 10, dt);
+  charYaw = dampAngle(charYaw, Math.atan2(dx, dz), 12, dt);
+  target.x = player.x;
+  target.z = player.z;
+}
+
+function stopAutoMove() {
+  cancelStationTrip();
+  if (charging && charging.phase !== 'confirm') cancelCharging();
+}
+
+let stickActive = false;
 
 /* -------------------------- 장비 · 행동 인터페이스 -------------------------- */
 
@@ -549,6 +620,7 @@ export function resetWalker(nextMarket) {
 
 let previous = 0;
 let stepped = 0;
+let frameCount = 0;
 
 function poseFor(now) {
   if (activeAction) return actions[activeAction.type].pose;
@@ -559,24 +631,33 @@ function poseFor(now) {
 }
 
 function frame(nowMs) {
+  frameCount += 1;
   const now = nowMs / 1000;
   const dt = previous ? Math.min(0.05, now - previous) : 0.016;
   previous = now;
 
-  // 이동
-  const dx = target.x - player.x;
-  const dz = target.z - player.z;
-  const distance = Math.hypot(dx, dz);
-  const walkSpeed = 3.15;
-  if (distance > 0.02) {
-    const step = Math.min(distance, walkSpeed * dt);
-    moveStep((dx / distance) * step, (dz / distance) * step);
-    speed = damp(speed, walkSpeed, 10, dt);
-    charYaw = dampAngle(charYaw, Math.atan2(dx, dz), 12, dt);
+  // 이동 — 조이스틱을 잡고 있으면 그 방향으로, 아니면 탭한 목표점으로 걷는다
+  const stickHeld = joystick.mag > 0.12;
+  if (stickHeld && !stickActive) stopAutoMove();
+  stickActive = stickHeld;
+  if (stickHeld) {
+    stickStep(dt);
   } else {
-    speed = damp(speed, 0, 12, dt);
-    if (speed < 0.05) speed = 0;
+    const dx = target.x - player.x;
+    const dz = target.z - player.z;
+    const distance = Math.hypot(dx, dz);
+    const walkSpeed = 3.15;
+    if (distance > 0.02) {
+      const step = Math.min(distance, walkSpeed * dt);
+      moveStep((dx / distance) * step, (dz / distance) * step);
+      speed = damp(speed, walkSpeed, 10, dt);
+      charYaw = dampAngle(charYaw, Math.atan2(dx, dz), 12, dt);
+    } else {
+      speed = damp(speed, 0, 12, dt);
+      if (speed < 0.05) speed = 0;
+    }
   }
+  const distance = Math.hypot(target.x - player.x, target.z - player.z);
 
   // 장비 도착
   if (stationTrip?.phase === 'approach' && distance < 0.14) {
@@ -650,7 +731,7 @@ function frame(nowMs) {
   badgeGroup.rotation.y = -charYaw;
 
   lamp.position.set(player.x, 2.2, player.z);
-  lamp.intensity = 3.0;
+  lamp.intensity = 3.4;
 
   if (room) {
     room.update({
@@ -684,7 +765,10 @@ function resize() {
   const rect = canvas.getBoundingClientRect();
   const width = Math.max(1, rect.width);
   const height = Math.max(1, rect.height);
-  camera.aspect = width / height;
+  const aspect = width / height;
+  // 세로로 긴 폰 화면에서도 복도 폭이 잘리지 않도록 화각을 조금 넓힌다.
+  camera.fov = aspect < 0.55 ? 66 : aspect < 0.75 ? 62 : 56;
+  camera.aspect = aspect;
   camera.updateProjectionMatrix();
   renderer?.setSize(width, height, false);
   if (room) snapCamera();
@@ -699,5 +783,8 @@ resize();
 enterZone(0, false);
 if (renderer) requestAnimationFrame(frame);
 else document.querySelector('#scene-loading')?.classList.remove('ready');
+
+// 검증용 최소 디버그 핸들 — 위치·시점·방 상태를 읽기만 한다.
+window.__afterbellDebug = { player, target, view, getRoom: () => room, getZone: () => zone, frames: () => frameCount };
 
 export { scene, camera, renderer };

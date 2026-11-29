@@ -1,26 +1,29 @@
-import { chargingUpdate, roomUpdate } from './api.js';
-import { configureMission, hideChargeGame, showChargeGame, updateMissionSpots } from './missions.js';
-import { playAction, resetWalker, setChargingSpots, startCharging } from './walk.js';
+import { chargingUpdate, roomUpdate } from './api.js?v=2';
+import { configureMission, hideChargeGame, showChargeGame, updateMissionSpots } from './missions.js?v=2';
+import { playAction, resetWalker, setChargingSpots, startCharging } from './walk.js?v=2';
 
 const rooms = {
   IREN: {
     title: '아이렌 관제실',
     action: 'cool',
-    gesture: '🌬️ 열 식히기',
+    icon: '🌬️',
+    gesture: '열 식히기',
     ownReaction: '🌬️ 잠깐 열을 식혔어요.',
     roomReaction: '🌬️ 누군가 관제실에서 열을 식히고 있어요.',
   },
   SOXL: {
     title: '반도체 팹 휴게실',
     action: 'gloves',
-    gesture: '🧤 장갑 벗기',
+    icon: '🧤',
+    gesture: '장갑 벗기',
     ownReaction: '🧤 장갑을 벗고 한숨 돌렸어요.',
     roomReaction: '🧤 누군가 장갑을 벗고 쉬러 왔어요.',
   },
   TSLA: {
     title: '테슬라 야간 충전소',
     action: 'charge',
-    gesture: '⚡ 충전 시작',
+    icon: '⚡',
+    gesture: '충전 시작',
     ownReaction: '⚡ Model Y에 케이블을 연결했어요.',
     roomReaction: '⚡ 누군가 옆자리에서 충전을 시작했어요.',
   },
@@ -31,12 +34,28 @@ const reaction = document.querySelector('#reaction');
 const visitor = crypto.randomUUID();
 const chargeStatus = document.querySelector('#charge-status');
 const gestureButton = document.querySelector('#sigh');
+const gestureIcon = gestureButton.querySelector('.ico');
+const gestureLabel = gestureButton.querySelector('.lbl');
+const panel = document.querySelector('#mission-panel');
+const scrim = document.querySelector('#mission-scrim');
+const statusTimer = { id: 0 };
 let ownSpot;
 let chargeBusy = false;
 let room;
 let lastCoffee;
 let lastSigh;
 let reactionTimer;
+
+function setGesture(icon, label) {
+  if (gestureIcon) gestureIcon.textContent = icon;
+  if (gestureLabel) gestureLabel.textContent = label;
+}
+
+function showStatus(message) {
+  status.textContent = message;
+  clearTimeout(statusTimer.id);
+  statusTimer.id = setTimeout(() => { status.textContent = ''; }, 4200);
+}
 
 function showReaction(message) {
   clearTimeout(reactionTimer);
@@ -63,7 +82,7 @@ function switchRoom(next) {
   const theme = rooms[room];
   document.querySelector('main').dataset.theme = room;
   document.querySelector('#title').textContent = theme.title;
-  gestureButton.textContent = theme.gesture;
+  setGesture(theme.icon, theme.gesture);
   document.title = theme.title + ' · 장마감 대기실';
   presence.textContent = '대기실 연결 중';
   for (const button of document.querySelectorAll('[data-room]')) {
@@ -81,7 +100,7 @@ function updateRoom(action) {
       const data = await roomUpdate({ room: current, visitor, action });
       if (current !== room) return;
       applySpots(data.charging ?? []);
-      presence.textContent = data.count === 1 ? '지금 혼자 쉬는 중' : data.count + '명 함께 쉬는 중';
+      presence.textContent = data.count === 1 ? '혼자 쉬는 중' : data.count + '명 함께';
       if (action === 'coffee') showReaction(data.sent ? '☕ 옆자리에 커피를 건넸어요' : '☕ 아직 커피를 받을 사람이 없어요');
       if (action === 'sigh') showReaction(rooms[current].ownReaction);
       if (!action && data.coffee > (lastCoffee ?? 0)) showReaction('☕ 누군가 커피를 건넸어요');
@@ -117,8 +136,8 @@ function applySpots(spots) {
     `⚡ ${ownSpot.spot}번 충전 중 · ${6-spots.length}자리 비어 있음` :
     ownSpot ? `${ownSpot.spot}번 자리로 이동 중` :
     `충전 자리 ${6-spots.length}/6 비어 있음`;
-  gestureButton.textContent = ownSpot?.connected ? '⚡ 충전 종료' :
-    ownSpot ? '충전 취소' : rooms.TSLA.gesture;
+  setGesture('⚡', ownSpot?.connected ? '충전 종료' :
+    ownSpot ? '충전 취소' : rooms.TSLA.gesture);
 }
 
 function requestSpots(action,market) {
@@ -180,11 +199,21 @@ document.querySelector('#share').onclick = async () => {
   link.searchParams.set('room', room);
   try {
     await navigator.clipboard.writeText(link.href);
-    status.textContent = theme.title + ' 링크를 복사했어요.';
+    showStatus(theme.title + ' 링크를 복사했어요.');
   } catch {
     window.prompt('이 방의 링크를 복사하세요.', link.href);
   }
 };
+
+// 미션 시트: 배경을 누르면 닫기 버튼이 있는 패널만 닫는다(충전 게이지는 진행 상태 유지).
+new MutationObserver(() => {
+  scrim.hidden = panel.hidden;
+}).observe(panel, { attributes: true, attributeFilter: ['hidden'] });
+scrim.onclick = () => {
+  const close = panel.querySelector('.mission-header button');
+  if (close) close.click();
+};
+scrim.hidden = panel.hidden;
 const requested = new URLSearchParams(location.search).get('room');
 switchRoom(Object.hasOwn(rooms, requested) ? requested : 'IREN');
 setInterval(() => { if (!document.hidden) updateRoom(); }, 4000);
