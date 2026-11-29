@@ -72,7 +72,8 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
 
 .scene-flash::after {
   content: ''; position: absolute; inset: 0; pointer-events: none;
-  background: #cfeff5; animation: scene-flash .42s ease-out;
+  background: #cfeff5; opacity: 0;
+  animation: scene-flash .45s ease-out forwards;
 }
 @keyframes scene-flash { 0% { opacity: .34; } 100% { opacity: 0; } }
 
