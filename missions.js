@@ -1,4 +1,4 @@
-import { equipBadge, playAction, updateStationProgress, visitStation, setRackFailure } from './walk.js?v=20261130c';
+import { equipBadge, playAction, updateStationProgress, visitStation, setRackFailure } from './walk.js?v=20261130d';
 
 const start = document.querySelector('#mission-start');
 const panel = document.querySelector('#mission-panel');
@@ -238,21 +238,25 @@ function showMission() {
     }
 
     const ready = button('냉각 시작',() => {
-      ready.remove();
+      ready.disabled = true;
       setRackFailure(false);
-      for (const tile of tiles) tile.disabled = false;
-      nextRound();
-      timer = setInterval(() => {
-        if (!controls.isConnected || panel.hidden) {
-          clearInterval(timer);
-          timer = undefined;
-          return;
-        }
-        const left = deadline-performance.now();
-        clock.value = Math.max(0,left/duration);
-        if (left <= 0) end('시간 초과 · 서버 랙 전체 셧다운',true);
-      },50);
-      tiles[0].focus({ preventScroll:true });
+      // 시작 버튼을 지운 자리로 같은 클릭이 새지 않게 다음 프레임에 칸을 연다
+      requestAnimationFrame(() => {
+        ready.remove();
+        for (const tile of tiles) tile.disabled = false;
+        nextRound();
+        timer = setInterval(() => {
+          if (!controls.isConnected || panel.hidden) {
+            clearInterval(timer);
+            timer = undefined;
+            return;
+          }
+          const left = deadline-performance.now();
+          clock.value = Math.max(0,left/duration);
+          if (left <= 0) end('시간 초과 · 서버 랙 전체 셧다운',true);
+        },50);
+        tiles[0].focus({ preventScroll:true });
+      });
     });
     controls.before(ready,prompt,clock);
     controls.append(...tiles);

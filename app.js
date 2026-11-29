@@ -1,6 +1,6 @@
-import { chargingUpdate, roomUpdate } from './api.js?v=20261130c';
-import { configureMission, hideChargeGame, showChargeGame, updateMissionSpots } from './missions.js?v=20261130c';
-import { playAction, resetWalker, setChargingSpots, startCharging } from './walk.js?v=20261130c';
+import { chargingUpdate, roomUpdate } from './api.js?v=20261130d';
+import { configureMission, hideChargeGame, showChargeGame, updateMissionSpots } from './missions.js?v=20261130d';
+import { playAction, resetWalker, setChargingSpots, startCharging } from './walk.js?v=20261130d';
 
 const rooms = {
   IREN: {
