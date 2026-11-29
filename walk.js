@@ -1,9 +1,9 @@
 // 아이렌 관제실 → SOXL·테슬라로 이어지는 3D 이동·상호작용 엔진.
 // 화면 스와이프로 시점 회전, 바닥 탭으로 걸어 이동, 랙·벽 충돌과 카메라 가림 방지까지 담당한다.
 
-import * as THREE from './vendor/three.module.js?v=20261130b';
-import { createCapybara } from './character.js?v=20261130b';
-import { buildRoom } from './rooms.js?v=20261130b';
+import * as THREE from './vendor/three.module.js?v=20261130c';
+import { createCapybara } from './character.js?v=20261130c';
+import { buildRoom } from './rooms.js?v=20261130c';
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const damp = (current, target, rate, dt) => current + (target - current) * (1 - Math.exp(-rate * dt));
