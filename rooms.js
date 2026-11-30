@@ -1035,10 +1035,10 @@ function makeModelYKit(THREE) {
 
   // 낮은 크로스오버 차체 — 앞범퍼에서 뒤 펜더까지 한 실루엣
   const bodyShape = smoothShape([
-    [-2.34, 0.30], [-2.38, 0.56], [-2.37, 0.86], [-2.30, 1.02], [-2.05, 1.10],
-    [-1.50, 1.12], [-0.60, 1.12], [0.40, 1.10], [1.05, 1.06], [1.50, 1.01],
-    [1.90, 0.96], [2.10, 0.89], [2.26, 0.78], [2.33, 0.62], [2.30, 0.45],
-    [2.10, 0.32], [1.20, 0.26], [-1.20, 0.26], [-1.90, 0.28],
+    [-2.34, 0.28], [-2.37, 0.48], [-2.38, 0.72], [-2.37, 0.92], [-2.30, 1.04],
+    [-2.12, 1.10], [-1.60, 1.12], [-0.70, 1.12], [0.30, 1.10], [1.00, 1.06],
+    [1.45, 1.02], [1.85, 0.98], [2.08, 0.92], [2.24, 0.84], [2.32, 0.70],
+    [2.34, 0.54], [2.28, 0.40], [2.12, 0.30], [1.30, 0.24], [-1.30, 0.24], [-1.95, 0.26],
   ]);
   const body = new THREE.ExtrudeGeometry(bodyShape, {
     depth: 1.8, bevelEnabled: true, bevelThickness: 0.05, bevelSize: 0.03,
@@ -1071,9 +1071,9 @@ function makeModelYKit(THREE) {
     cabin,
     badgeGeo: new THREE.PlaneGeometry(0.15, 0.15),
     badgeMat,
-    tire: new THREE.CylinderGeometry(0.37, 0.37, 0.27, 20),
-    rimFace: new THREE.CircleGeometry(0.255, 26),
-    arch: new THREE.TorusGeometry(0.47, 0.033, 6, 18, Math.PI),
+    tire: new THREE.CylinderGeometry(0.38, 0.38, 0.28, 20),
+    rimFace: new THREE.CircleGeometry(0.262, 26),
+    arch: new THREE.TorusGeometry(0.485, 0.042, 6, 18, Math.PI),
     headlamp: new THREE.BoxGeometry(0.38, 0.075, 0.12),
     portWell: new THREE.CircleGeometry(0.082, 18),
     portWellMat: new THREE.MeshBasicMaterial({ color: 0x07090b, toneMapped: false }),
@@ -1094,7 +1094,7 @@ function makeTeslaRoom(THREE) {
     floor: new THREE.MeshStandardMaterial({ map: asphalt, color: 0xa9a5b4, roughness: 0.45, metalness: 0.42, envMapIntensity: 0.8 }),
     wall: new THREE.MeshStandardMaterial({ color: 0x191a24, roughness: 0.9 }),
     paint: new THREE.MeshBasicMaterial({ color: 0xd9d2c4, toneMapped: false }),
-    carGlass: new THREE.MeshPhysicalMaterial({ color: 0x0d1418, roughness: 0.05, metalness: 0.55, transparent: true, opacity: 0.92, envMapIntensity: 1.8 }),
+    carGlass: new THREE.MeshPhysicalMaterial({ color: 0x16202a, roughness: 0.04, metalness: 0.6, transparent: true, opacity: 0.88, envMapIntensity: 2.6, clearcoat: 1, clearcoatRoughness: 0.03 }),
     tire: new THREE.MeshStandardMaterial({ color: 0x111317, roughness: 0.88, metalness: 0.05 }),
     rimFace: new THREE.MeshStandardMaterial({ map: wheelFaceTexture(THREE), roughness: 0.34, metalness: 0.85, envMapIntensity: 1.3 }),
     trim: new THREE.MeshStandardMaterial({ color: 0x14171b, roughness: 0.72, metalness: 0.28 }),
@@ -1173,6 +1173,13 @@ function makeTeslaRoom(THREE) {
     const cabin = new THREE.Mesh(kit.cabin, materials.carGlass);
     car.add(cabin);
 
+    // 도어 분할선 — 열린 면이 한 판으로 보이지 않게
+    for (const sx of [-1, 1]) {
+      for (const dz of [0.96, 0.16, -0.62]) {
+        addBox(car, THREE, 0.014, 0.72, 0.012, materials.trim, sx * 0.951, 0.74, dz, { cast:false });
+      }
+    }
+
     // 록커 패널 · 휠 하우스 클래딩
     for (const sx of [-1, 1]) {
       addBox(car, THREE, 0.05, 0.17, 2.35, materials.trim, sx * 0.945, 0.33, 0, { cast:false });
@@ -1181,16 +1188,16 @@ function makeTeslaRoom(THREE) {
     for (const wz of [1.44, -1.44]) {
       for (const sx of [-1, 1]) {
         const arch = new THREE.Mesh(kit.arch, materials.trim);
-        arch.position.set(sx * 0.945, 0.37, wz);
+        arch.position.set(sx * 0.945, 0.38, wz);
         arch.rotation.y = sx * Math.PI / 2;
         car.add(arch);
         const tire = new THREE.Mesh(kit.tire, materials.tire);
         tire.rotation.z = Math.PI / 2;
-        tire.position.set(sx * 0.86, 0.37, wz);
+        tire.position.set(sx * 0.86, 0.38, wz);
         tire.castShadow = true;
         car.add(tire);
         const face = new THREE.Mesh(kit.rimFace, materials.rimFace);
-        face.position.set(sx * 1.0, 0.37, wz);
+        face.position.set(sx * 1.0, 0.38, wz);
         face.rotation.y = sx * Math.PI / 2;
         car.add(face);
       }
