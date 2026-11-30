@@ -1,5 +1,5 @@
-import { equipBadge, playAction, updateStationProgress, visitStation, setRackFailure } from './walk.js?v=20261130g';
-import { audioMuted, sfx, startHum as startHumEngine, toggleMute, unlockAudio } from './audio.js?v=20261130g';
+import { equipBadge, playAction, updateStationProgress, visitStation, setRackFailure } from './walk.js?v=20261130h';
+import { audioMuted, sfx, startHum as startHumEngine, toggleMute, unlockAudio } from './audio.js?v=20261130h';
 
 const start = document.querySelector('#mission-start');
 const panel = document.querySelector('#mission-panel');
@@ -197,7 +197,7 @@ function showMission() {
 const RACK_LABELS = ['R1','R2','R3','R4','R5','R6'];
 
 function coolingRush({ finish,status }) {
-  const GOAL = 1600;
+  const GOAL = 1200;
   const MAX_STRIKES = 3;
   const root = element('div','','game game-cool');
   const hud = element('div','','game-hud');
@@ -349,7 +349,7 @@ function coolingRush({ finish,status }) {
     const gain = Math.round(28 * mult * (fever > 0 ? 2 : 1));
     score = Math.min(GOAL,score + gain);
     iceBurst(core);
-    floatText(core,'-' + gain,'gain-label');
+    floatText(core,'+' + gain,'gain-label');
     bump(core.el);
     sfx.ice();
     if (combo === 6 || combo === 12) sfx.combo(mult);
