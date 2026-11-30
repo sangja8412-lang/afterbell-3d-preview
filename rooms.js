@@ -1041,8 +1041,8 @@ function makeModelYKit(THREE) {
     [1.10, 0.26], [-1.10, 0.26], [-1.78, 0.29],
   ]);
   const body = new THREE.ExtrudeGeometry(bodyShape, {
-    depth: 1.78, bevelEnabled: true, bevelThickness: 0.1, bevelSize: 0.1,
-    bevelSegments: 4, curveSegments: 3, steps: 1,
+    depth: 1.8, bevelEnabled: true, bevelThickness: 0.05, bevelSize: 0.03,
+    bevelSegments: 3, curveSegments: 3, steps: 1,
   });
   body.translate(0, 0, -0.89);
   body.rotateY(-Math.PI / 2);
@@ -1054,7 +1054,7 @@ function makeModelYKit(THREE) {
     [0.00, 1.66], [0.45, 1.61], [0.83, 1.47], [1.10, 1.29], [1.28, 1.11], [1.33, 1.04],
   ], [[0.9, 1.02], [-0.5, 1.02]]);
   const cabin = new THREE.ExtrudeGeometry(cabinShape, {
-    depth: 1.54, bevelEnabled: true, bevelThickness: 0.06, bevelSize: 0.06,
+    depth: 1.52, bevelEnabled: true, bevelThickness: 0.04, bevelSize: 0.03,
     bevelSegments: 3, curveSegments: 3, steps: 1,
   });
   cabin.translate(0, 0, -0.77);
@@ -1175,22 +1175,22 @@ function makeTeslaRoom(THREE) {
 
     // 록커 패널 · 휠 하우스 클래딩
     for (const sx of [-1, 1]) {
-      addBox(car, THREE, 0.06, 0.17, 2.35, materials.trim, sx * 0.905, 0.33, 0, { cast:false });
+      addBox(car, THREE, 0.05, 0.17, 2.35, materials.trim, sx * 0.945, 0.33, 0, { cast:false });
     }
 
     for (const wz of [1.44, -1.44]) {
       for (const sx of [-1, 1]) {
         const arch = new THREE.Mesh(kit.arch, materials.trim);
-        arch.position.set(sx * 0.935, 0.37, wz);
+        arch.position.set(sx * 0.945, 0.37, wz);
         arch.rotation.y = sx * Math.PI / 2;
         car.add(arch);
         const tire = new THREE.Mesh(kit.tire, materials.tire);
         tire.rotation.z = Math.PI / 2;
-        tire.position.set(sx * 0.84, 0.37, wz);
+        tire.position.set(sx * 0.86, 0.37, wz);
         tire.castShadow = true;
         car.add(tire);
         const face = new THREE.Mesh(kit.rimFace, materials.rimFace);
-        face.position.set(sx * 0.985, 0.37, wz);
+        face.position.set(sx * 1.0, 0.37, wz);
         face.rotation.y = sx * Math.PI / 2;
         car.add(face);
       }
@@ -1199,38 +1199,38 @@ function makeTeslaRoom(THREE) {
     // 플러시 도어 핸들
     for (const sx of [-1, 1]) {
       for (const hz of [0.6, -0.44]) {
-        addBox(car, THREE, 0.022, 0.028, 0.19, materials.chrome, sx * 0.952, 0.94, hz, { cast:false });
+        addBox(car, THREE, 0.018, 0.026, 0.19, materials.chrome, sx * 0.95, 0.94, hz, { cast:false });
       }
     }
 
     // 사이드 미러
     for (const sx of [-1, 1]) {
-      addBox(car, THREE, 0.05, 0.045, 0.12, materials.trim, sx * 0.985, 1.14, 1.05, { cast:false });
-      addBox(car, THREE, 0.1, 0.09, 0.15, shell, sx * 1.045, 1.15, 1.04);
+      addBox(car, THREE, 0.05, 0.045, 0.12, materials.trim, sx * 0.95, 1.14, 1.05, { cast:false });
+      addBox(car, THREE, 0.1, 0.09, 0.15, shell, sx * 1.02, 1.15, 1.04);
     }
 
     // 앞 — 그릴 없는 EV 노즈와 가는 LED 헤드램프
     const frontBadge = new THREE.Mesh(kit.badgeGeo, kit.badgeMat);
-    frontBadge.position.set(0, 0.82, 2.12);
+    frontBadge.position.set(0, 0.84, 2.17);
     car.add(frontBadge);
     for (const sx of [-1, 1]) {
       const lamp = new THREE.Mesh(kit.headlamp, materials.headlight);
-      lamp.position.set(sx * 0.54, 0.8, 2.06);
+      lamp.position.set(sx * 0.54, 0.83, 2.14);
       lamp.rotation.y = sx * 0.24;
       car.add(lamp);
     }
-    addBox(car, THREE, 1.16, 0.14, 0.07, materials.trim, 0, 0.47, 2.2, { cast:false });
-    addBox(car, THREE, 1.6, 0.06, 0.1, materials.trim, 0, 0.33, 2.16, { cast:false });
+    addBox(car, THREE, 1.14, 0.13, 0.06, materials.trim, 0, 0.47, 2.29, { cast:false });
+    addBox(car, THREE, 1.5, 0.05, 0.09, materials.trim, 0, 0.33, 2.08, { cast:false });
 
     // 뒤 — 풀위드 LED 테일바
-    addBox(car, THREE, 1.78, 0.15, 0.05, materials.tailhousing, 0, 1.0, -2.35, { cast:false });
-    addBox(car, THREE, 1.68, 0.055, 0.04, materials.tailbar, 0, 1.0, -2.375, { cast:false });
+    addBox(car, THREE, 1.78, 0.15, 0.05, materials.tailhousing, 0, 1.0, -2.375, { cast:false });
+    addBox(car, THREE, 1.68, 0.055, 0.035, materials.tailbar, 0, 1.0, -2.402, { cast:false });
     for (const sx of [-1, 1]) {
-      addBox(car, THREE, 0.05, 0.19, 0.045, materials.tailbar, sx * 0.815, 0.93, -2.356, { cast:false });
+      addBox(car, THREE, 0.05, 0.19, 0.035, materials.tailbar, sx * 0.815, 0.93, -2.392, { cast:false });
     }
-    addBox(car, THREE, 1.34, 0.11, 0.09, materials.trim, 0, 0.38, -2.31, { cast:false });
+    addBox(car, THREE, 1.34, 0.11, 0.08, materials.trim, 0, 0.38, -2.33, { cast:false });
     const rearBadge = new THREE.Mesh(kit.badgeGeo, kit.badgeMat);
-    rearBadge.position.set(0, 0.84, -2.372);
+    rearBadge.position.set(0, 0.84, -2.415);
     rearBadge.rotation.y = Math.PI;
     car.add(rearBadge);
 
