@@ -61,11 +61,13 @@ updateChargeBadge();
 const missions = {
   IREN: {
     name:'오버클럭 쿨링 러시',
+    short:'쿨링 러시',
     instructions:'달아오른 랙을 눌러 -40°C 냉각을 터뜨리세요. 콤보가 이어지면 배율이 오르고, 15콤보에서 피버가 켜져요. 랙 3대가 과열되면 관제실 전체가 셧다운!',
     success:'❄️ 100% 쿨링 완료! 관제실 정상 가동',
   },
   SOXL: {
     name:'EUV 레이저 웨이퍼 스캔',
+    short:'레이저 스캔',
     instructions:'웨이퍼를 훑는 레이저 아래에서 균열·단선 다이를 찾아 태우세요. 정상 다이를 3번 태우면 검사 실패, 못 찾은 불량은 수율을 깎아요.',
     success:'수율 99.9% · 웨이퍼 검사 통과!',
   },
@@ -117,7 +119,7 @@ function resetPanel() {
   panel.replaceChildren();
   start.hidden = !current;
   start.disabled = false;
-  if (current) start.textContent = current.name;
+  if (current) start.textContent = current.short ?? current.name;
 }
 
 export function configureMission(market,showMessage,requestSpots) {
@@ -165,7 +167,7 @@ function showMission() {
     panel.hidden = true;
     start.hidden = false;
     start.disabled = false;
-    start.textContent = current.name;
+    start.textContent = current.short ?? current.name;
     start.focus();
   }
 
@@ -774,7 +776,7 @@ export function showChargeGame(spot,finishCharging) {
   const pct = element('span','0%','battery-pct');
   battery.append(fill,sweet,bull,pct,element('span','','battery-pulse'));
   const scale = element('div','','battery-scale');
-  for (const value of [0,25,50,77,80,83,100]) {
+  for (const value of [0,50,80,100]) {
     const tick = element('span',value + '%',value === 80 ? 'bull-label' : '');
     tick.style.left = value + '%';
     scale.append(tick);
