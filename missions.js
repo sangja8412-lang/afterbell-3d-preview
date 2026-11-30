@@ -834,6 +834,10 @@ export function showChargeGame(spot,finishCharging) {
     boost.classList.add('held');
     root.classList.add('charging');
     sfx.tap();
+    // 짧게 톡 치면 한 번에 들어오는 부스트 — 탭만으로도 스위트 스팟을 노릴 수 있다
+    const surge = soc < 45 ? 5.6 : soc < 70 ? 3.6 : soc < 78 ? 1.6 : 1.2;
+    soc = Math.min(100, soc + surge);
+    paint();
     hum?.stop();
     hum = startHumEngine();
     hum.level(kwAt(soc) / 325);
