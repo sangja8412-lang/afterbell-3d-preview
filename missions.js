@@ -231,8 +231,8 @@ function coolingRush({ finish,status }) {
       tempEl: el.querySelector('.core-temp'),
       stateEl: el.querySelector('.core-head em'),
       heatEl: el.querySelector('.core-heat i'),
-      temp: 42 + Math.random() * 15,
-      rate: 0.84 + Math.random() * 0.34,
+      temp: 54 + Math.random() * 10,
+      rate: 0.86 + Math.random() * 0.3,
       lock: 0,
       state: '',
     };
@@ -248,6 +248,7 @@ function coolingRush({ finish,status }) {
   let fever = 0;
   let wave = -1;
   let over = false;
+  let started = false;
   let feverTimer = 0;
   const startedAt = performance.now();
 
@@ -327,7 +328,11 @@ function coolingRush({ finish,status }) {
 
   function hit(core) {
     if (over || core.lock > 0) return;
-    if (core.temp < 56) {
+    if (!started) {
+      started = true;
+      status.textContent = '냉각 시작! 랙이 달아오르면 바로 눌러 식히세요.';
+    }
+    if (core.temp < 55) {
       if (combo > 0) {
         combo = 0;
         updateCombo();
@@ -399,6 +404,11 @@ function coolingRush({ finish,status }) {
     const dt = last ? Math.min(0.06,(now - last) / 1000) : 0.016;
     last = now;
     const progress = score / GOAL;
+    if (!started) {
+      paint();
+      raf = requestAnimationFrame(frame);
+      return;
+    }
     const nextWave = progress >= 0.68 ? 2 : progress >= 0.34 ? 1 : 0;
     if (nextWave !== wave) {
       wave = nextWave;
@@ -411,7 +421,7 @@ function coolingRush({ finish,status }) {
         setTimeout(() => root.classList.remove('wave-in'),700);
       }
     }
-    const base = [8.4,12.2,16.8][wave];
+    const base = [7.4,10.6,14.8][wave];
     for (const core of cores) {
       if (core.lock > 0) {
         core.lock -= dt;
@@ -461,7 +471,7 @@ function coolingRush({ finish,status }) {
     finish('서버 랙 전체 셧다운 · 냉각 ' + Math.round(score / GOAL * 100) + '%에서 멈췄어요');
   }
 
-  status.textContent = '랙이 74°C를 넘으면 HOT, 88°C면 CRITICAL · 서둘러 식히세요.';
+  status.textContent = '랙을 눌러 냉각을 시작하세요 · 74°C면 HOT, 88°C면 CRITICAL';
 
   return {
     node: root,
