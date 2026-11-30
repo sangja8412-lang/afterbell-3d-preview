@@ -1290,7 +1290,7 @@ function makeTeslaRoom(THREE) {
 
   const colliders = cars.map(item => ({
     minX: item.side * CAR_X - 2.4, maxX: item.side * CAR_X + 2.4,
-    minZ: item.z - 1.05, maxZ: item.z + 1.05, h: 1.7,
+    minZ: item.z - 1.05, maxZ: item.z + 1.05, h: 2.4,
   }));
   colliders.push(
     ...chargers.map(item => ({ minX: item.side * 2.55 - 0.3, maxX: item.side * 2.55 + 0.3, minZ: item.z - 0.28, maxZ: item.z + 0.28, h: 1.7 })),

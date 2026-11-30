@@ -533,9 +533,10 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
 }
 .battery-bull { position: absolute; top: 0; bottom: 0; left: 80%; width: 2px; margin-left: -1px; background: #fff6bf; box-shadow: 0 0 10px #ffe97a; }
 .battery-pct {
-  position: absolute; right: 11px; top: 50%; transform: translateY(-50%);
+  position: absolute; left: 14px; top: 50%; transform: translateY(-50%);
   font-size: 23px; font-weight: 900; letter-spacing: -.04em; color: #fff;
-  text-shadow: 0 2px 12px rgba(0, 0, 0, .75); font-variant-numeric: tabular-nums;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, .85), 0 2px 14px rgba(0, 0, 0, .8);
+  font-variant-numeric: tabular-nums;
 }
 .battery-pulse {
   position: absolute; inset: 0; opacity: 0; pointer-events: none;
