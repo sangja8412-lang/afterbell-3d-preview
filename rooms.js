@@ -1230,14 +1230,14 @@ function makeTeslaRoom(THREE) {
     addBox(car, THREE, 1.5, 0.05, 0.09, materials.trim, 0, 0.33, 2.08, { cast:false });
 
     // 뒤 — 풀위드 LED 테일바
-    addBox(car, THREE, 1.78, 0.15, 0.05, materials.tailhousing, 0, 1.0, -2.375, { cast:false });
-    addBox(car, THREE, 1.68, 0.055, 0.035, materials.tailbar, 0, 1.0, -2.402, { cast:false });
+    addBox(car, THREE, 1.78, 0.15, 0.05, materials.tailhousing, 0, 1.0, -2.35, { cast:false });
+    addBox(car, THREE, 1.68, 0.055, 0.035, materials.tailbar, 0, 1.0, -2.378, { cast:false });
     for (const sx of [-1, 1]) {
-      addBox(car, THREE, 0.05, 0.19, 0.035, materials.tailbar, sx * 0.815, 0.93, -2.392, { cast:false });
+      addBox(car, THREE, 0.05, 0.2, 0.035, materials.tailbar, sx * 0.815, 0.94, -2.368, { cast:false });
     }
-    addBox(car, THREE, 1.34, 0.11, 0.08, materials.trim, 0, 0.38, -2.33, { cast:false });
+    addBox(car, THREE, 1.34, 0.11, 0.08, materials.trim, 0, 0.36, -2.30, { cast:false });
     const rearBadge = new THREE.Mesh(kit.badgeGeo, kit.badgeMat);
-    rearBadge.position.set(0, 0.84, -2.415);
+    rearBadge.position.set(0, 0.84, -2.392);
     rearBadge.rotation.y = Math.PI;
     car.add(rearBadge);
 
