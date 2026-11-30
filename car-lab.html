@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<title>Model Y 카메라 랩</title>
+<style>html,body{margin:0;height:100%;background:#0a1116;overflow:hidden}canvas{display:block}</style>
+<canvas id="c"></canvas>
+<script type="module">
+import * as THREE from './vendor/three.module.js';
+import { buildRoom } from './rooms.js?v=20261130f';
+
+const renderer = new THREE.WebGLRenderer({ canvas: document.getElementById('c'), antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight, false);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.24;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+
+const scene = new THREE.Scene();
+scene.fog = new THREE.FogExp2(0x0a141a, 0.006);
+const camera = new THREE.PerspectiveCamera(40, innerWidth / innerHeight, 0.05, 200);
+scene.add(new THREE.HemisphereLight(0xcfe9f7, 0x2c2720, 1.35));
+scene.add(new THREE.AmbientLight(0x354d59, 0.75));
+const key = new THREE.DirectionalLight(0xe4f4ff, 1.7);
+key.position.set(8, 13, 5);
+scene.add(key);
+const fill = new THREE.DirectionalLight(0xffd9ab, 0.9);
+fill.position.set(-7, 6, 15);
+scene.add(fill);
+
+const canvasEl = document.createElement('canvas');
+canvasEl.width = 1024; canvasEl.height = 512;
+const ctx = canvasEl.getContext('2d');
+const gradient = ctx.createLinearGradient(0, 0, 0, 512);
+gradient.addColorStop(0, '#254250'); gradient.addColorStop(0.42, '#1c3340');
+gradient.addColorStop(0.55, '#142229'); gradient.addColorStop(1, '#0a1116');
+ctx.fillStyle = gradient; ctx.fillRect(0, 0, 1024, 512);
+for (let i = 0; i < 7; i++) {
+  const x = 60 + i * 145;
+  const light = ctx.createLinearGradient(x, 90, x, 210);
+  light.addColorStop(0, 'rgba(200,246,255,0)');
+  light.addColorStop(0.45, 'rgba(214,248,255,0.95)');
+  light.addColorStop(1, 'rgba(120,200,225,0)');
+  ctx.fillStyle = light; ctx.fillRect(x, 90, 26, 140);
+  ctx.fillStyle = 'rgba(150,232,255,0.3)'; ctx.fillRect(x - 34, 116, 94, 84);
+}
+ctx.fillStyle = 'rgba(255,206,150,0.34)'; ctx.fillRect(740, 250, 170, 80);
+const tex = new THREE.CanvasTexture(canvasEl);
+tex.mapping = THREE.EquirectangularReflectionMapping;
+tex.colorSpace = THREE.SRGBColorSpace;
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromEquirectangular(tex).texture;
+
+const room = buildRoom(THREE, 'TSLA', 0, {});
+scene.add(room.group);
+room.update({ time: 1, dt: 0.016, chargeSpots: [], charging: undefined });
+
+const q = new URLSearchParams(location.search);
+const num = (name, fallback) => (q.has(name) ? Number(q.get(name)) : fallback);
+camera.position.set(num('x', 2.2), num('y', 1.5), num('z', 9.4));
+camera.lookAt(num('tx', 5.05), num('ty', 0.9), num('tz', 6));
+renderer.render(scene, camera);
+window.__lab = { room, renderer, scene, camera, THREE };
+</script>
+</html>
