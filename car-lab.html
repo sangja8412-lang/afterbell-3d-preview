@@ -56,9 +56,11 @@ room.update({ time: 1, dt: 0.016, chargeSpots: [], charging: undefined });
 
 const labQuery = new URLSearchParams(location.search);
 const onlyZ = labQuery.has('only') ? Number(labQuery.get('only')) : null;
+const side = labQuery.has('side') ? Number(labQuery.get('side')) : 1;
 if (onlyZ !== null) {
   for (const child of room.group.children) {
-    if (Math.abs(Math.abs(child.position.x) - 5.05) < 0.02 && Math.abs(child.position.z - onlyZ) > 0.02) {
+    const isCar = Math.abs(Math.abs(child.position.x) - 5.05) < 0.02;
+    if (isCar && (Math.abs(child.position.z - onlyZ) > 0.02 || Math.sign(child.position.x) !== side)) {
       child.visible = false;
     }
   }
