@@ -1218,16 +1218,16 @@ function makeTeslaRoom(THREE) {
 
     // 앞 — 그릴 없는 EV 노즈와 가는 LED 헤드램프
     const frontBadge = new THREE.Mesh(kit.badgeGeo, kit.badgeMat);
-    frontBadge.position.set(0, 0.84, 2.17);
+    frontBadge.position.set(0, 0.86, 2.25);
     car.add(frontBadge);
     for (const sx of [-1, 1]) {
       const lamp = new THREE.Mesh(kit.headlamp, materials.headlight);
-      lamp.position.set(sx * 0.54, 0.83, 2.14);
+      lamp.position.set(sx * 0.54, 0.85, 2.26);
       lamp.rotation.y = sx * 0.24;
       car.add(lamp);
     }
-    addBox(car, THREE, 1.14, 0.13, 0.06, materials.trim, 0, 0.47, 2.29, { cast:false });
-    addBox(car, THREE, 1.5, 0.05, 0.09, materials.trim, 0, 0.33, 2.08, { cast:false });
+    addBox(car, THREE, 1.14, 0.13, 0.06, materials.trim, 0, 0.47, 2.34, { cast:false });
+    addBox(car, THREE, 1.5, 0.05, 0.09, materials.trim, 0, 0.34, 2.18, { cast:false });
 
     // 뒤 — 풀위드 LED 테일바
     addBox(car, THREE, 1.78, 0.15, 0.05, materials.tailhousing, 0, 1.0, -2.35, { cast:false });
