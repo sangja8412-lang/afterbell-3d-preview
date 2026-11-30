@@ -976,6 +976,111 @@ function makeFabRoom(THREE) {
 
 /* --------------------------- TSLA 충전소 ------------------------------- */
 
+/* --------------------------- 테슬라 충전소 ------------------------------ */
+
+// Model Y 휠 페이스 — 인덕션 스타일 5스포크 터빈을 텍스처로 그린다.
+function wheelFaceTexture(THREE) {
+  return canvasTexture(THREE, 256, 256, (ctx, w, h) => {
+    const c = w / 2;
+    ctx.fillStyle = '#0b0d10';
+    ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = '#464c53';
+    ctx.beginPath(); ctx.arc(c, c, 100, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#20242a';
+    ctx.beginPath(); ctx.arc(c, c, 60, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#c7d1d8';
+    for (let i = 0; i < 5; i++) {
+      ctx.save();
+      ctx.translate(c, c);
+      ctx.rotate((i * Math.PI * 2) / 5);
+      ctx.beginPath();
+      ctx.moveTo(-8, -32);
+      ctx.quadraticCurveTo(-26, -78, -4, -108);
+      ctx.quadraticCurveTo(20, -82, 9, -34);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+    ctx.strokeStyle = '#a9b3ba';
+    ctx.lineWidth = 10;
+    ctx.beginPath(); ctx.arc(c, c, 118, 0, Math.PI * 2); ctx.stroke();
+    ctx.fillStyle = '#1a1e23';
+    ctx.beginPath(); ctx.arc(c, c, 30, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#909aa1';
+    ctx.beginPath(); ctx.arc(c, c, 19, 0, Math.PI * 2); ctx.fill();
+  }, { clamp: true });
+}
+
+function teslaBadgeTexture(THREE) {
+  return canvasTexture(THREE, 128, 128, (ctx, w, h) => {
+    ctx.clearRect(0, 0, w, h);
+    ctx.fillStyle = '#cfd8dd';
+    ctx.beginPath();
+    ctx.moveTo(22, 24); ctx.lineTo(106, 24); ctx.lineTo(97, 39); ctx.lineTo(69, 39);
+    ctx.lineTo(67, 106); ctx.lineTo(57, 106); ctx.lineTo(55, 39); ctx.lineTo(31, 39);
+    ctx.closePath();
+    ctx.fill();
+  }, { clamp: true });
+}
+
+// Model Y 차체 키트 — 모든 차가 지오메트리를 공유한다.
+function makeModelYKit(THREE) {
+  const smoothShape = (points, tail = []) => {
+    const curve = new THREE.SplineCurve(points.map(([x, y]) => new THREE.Vector2(x, y)));
+    const shape = new THREE.Shape(curve.getPoints(56));
+    for (const [x, y] of tail) shape.lineTo(x, y);
+    shape.closePath();
+    return shape;
+  };
+
+  // 낮은 크로스오버 차체 — 앞범퍼에서 뒤 펜더까지 한 실루엣
+  const bodyShape = smoothShape([
+    [-2.30, 0.34], [-2.37, 0.62], [-2.35, 0.90], [-2.26, 1.04], [-2.02, 1.08],
+    [-1.40, 1.10], [-0.50, 1.10], [0.50, 1.06], [1.15, 1.01], [1.72, 0.96],
+    [2.03, 0.88], [2.24, 0.75], [2.33, 0.58], [2.28, 0.42], [2.02, 0.31],
+    [1.10, 0.26], [-1.10, 0.26], [-1.78, 0.29],
+  ]);
+  const body = new THREE.ExtrudeGeometry(bodyShape, {
+    depth: 1.78, bevelEnabled: true, bevelThickness: 0.1, bevelSize: 0.1,
+    bevelSegments: 4, curveSegments: 3, steps: 1,
+  });
+  body.translate(0, 0, -0.89);
+  body.rotateY(-Math.PI / 2);
+  body.computeVertexNormals();
+
+  // 빠른 패스트백 루프 — 앞유리 → 지붕 → 해치로 이어지는 유리 캐빈
+  const cabinShape = smoothShape([
+    [-1.99, 1.03], [-1.86, 1.21], [-1.55, 1.41], [-1.10, 1.56], [-0.55, 1.64],
+    [0.00, 1.66], [0.45, 1.61], [0.83, 1.47], [1.10, 1.29], [1.28, 1.11], [1.33, 1.04],
+  ], [[0.9, 1.02], [-0.5, 1.02]]);
+  const cabin = new THREE.ExtrudeGeometry(cabinShape, {
+    depth: 1.54, bevelEnabled: true, bevelThickness: 0.06, bevelSize: 0.06,
+    bevelSegments: 3, curveSegments: 3, steps: 1,
+  });
+  cabin.translate(0, 0, -0.77);
+  cabin.rotateY(-Math.PI / 2);
+  cabin.computeVertexNormals();
+
+  const badgeMat = new THREE.MeshBasicMaterial({
+    map: teslaBadgeTexture(THREE), transparent: true, toneMapped: false,
+    depthWrite: false, side: THREE.DoubleSide,
+  });
+
+  return {
+    body,
+    cabin,
+    badgeGeo: new THREE.PlaneGeometry(0.15, 0.15),
+    badgeMat,
+    tire: new THREE.CylinderGeometry(0.37, 0.37, 0.27, 20),
+    rimFace: new THREE.CircleGeometry(0.255, 26),
+    arch: new THREE.TorusGeometry(0.47, 0.033, 6, 18, Math.PI),
+    headlamp: new THREE.BoxGeometry(0.38, 0.075, 0.12),
+    portWell: new THREE.CircleGeometry(0.082, 18),
+    portWellMat: new THREE.MeshBasicMaterial({ color: 0x07090b, toneMapped: false }),
+    portLip: new THREE.RingGeometry(0.085, 0.102, 18),
+  };
+}
+
 function makeTeslaRoom(THREE) {
   const group = new THREE.Group();
   const width = 17, length = 22, height = 4.6;
@@ -989,10 +1094,14 @@ function makeTeslaRoom(THREE) {
     floor: new THREE.MeshStandardMaterial({ map: asphalt, color: 0xa9a5b4, roughness: 0.45, metalness: 0.42, envMapIntensity: 0.8 }),
     wall: new THREE.MeshStandardMaterial({ color: 0x191a24, roughness: 0.9 }),
     paint: new THREE.MeshBasicMaterial({ color: 0xd9d2c4, toneMapped: false }),
-    carBody: new THREE.MeshStandardMaterial({ color: 0xeef2f4, roughness: 0.22, metalness: 0.55, envMapIntensity: 1.2 }),
-    carGlass: new THREE.MeshPhysicalMaterial({ color: 0x1d2730, roughness: 0.08, metalness: 0.4, transparent: true, opacity: 0.85 }),
-    tire: new THREE.MeshStandardMaterial({ color: 0x14161a, roughness: 0.85 }),
-    rim: new THREE.MeshStandardMaterial({ color: 0xb9c2c8, roughness: 0.3, metalness: 0.9 }),
+    carGlass: new THREE.MeshPhysicalMaterial({ color: 0x0d1418, roughness: 0.05, metalness: 0.55, transparent: true, opacity: 0.92, envMapIntensity: 1.8 }),
+    tire: new THREE.MeshStandardMaterial({ color: 0x111317, roughness: 0.88, metalness: 0.05 }),
+    rimFace: new THREE.MeshStandardMaterial({ map: wheelFaceTexture(THREE), roughness: 0.34, metalness: 0.85, envMapIntensity: 1.3 }),
+    trim: new THREE.MeshStandardMaterial({ color: 0x14171b, roughness: 0.72, metalness: 0.28 }),
+    chrome: new THREE.MeshStandardMaterial({ color: 0xc6d0d6, roughness: 0.2, metalness: 1 }),
+    headlight: new THREE.MeshBasicMaterial({ color: 0xeaf7ff, toneMapped: false }),
+    tailbar: new THREE.MeshBasicMaterial({ color: 0xff3b2b, toneMapped: false }),
+    tailhousing: new THREE.MeshStandardMaterial({ color: 0x2a0b0d, roughness: 0.45, metalness: 0.5 }),
     charger: new THREE.MeshStandardMaterial({ color: 0xe8ecee, roughness: 0.35, metalness: 0.3 }),
     chargerDark: new THREE.MeshStandardMaterial({ color: 0x2b3036, roughness: 0.5, metalness: 0.5 }),
     accent: new THREE.MeshBasicMaterial({ color: 0x7ef0d2, toneMapped: false }),
@@ -1014,8 +1123,8 @@ function makeTeslaRoom(THREE) {
   // 주차선
   for (const z of [6, 10, 14]) {
     for (const side of [-1, 1]) {
-      addBox(group, THREE, 2.6, 0.01, 0.09, materials.paint, side * 4.6, 0.012, z - 1.5, { cast: false });
-      addBox(group, THREE, 2.6, 0.01, 0.09, materials.paint, side * 4.6, 0.012, z + 1.5, { cast: false });
+      addBox(group, THREE, 2.6, 0.01, 0.09, materials.paint, side * 5.05, 0.012, z - 1.5, { cast: false });
+      addBox(group, THREE, 2.6, 0.01, 0.09, materials.paint, side * 5.05, 0.012, z + 1.5, { cast: false });
     }
   }
   addBox(group, THREE, 0.1, 0.01, 18, materials.paint, 0, 0.012, 10, { cast: false });
@@ -1032,76 +1141,136 @@ function makeTeslaRoom(THREE) {
   const cars = [];
   const chargers = [];
   const stations = [];
+  const kit = makeModelYKit(THREE);
+  const paints = [
+    { name:'Pearl White', color:0xf2f3ee, metalness:0.45, roughness:0.30 },
+    { name:'Deep Blue', color:0x1b3d6d, metalness:0.72, roughness:0.24 },
+    { name:'Midnight Silver', color:0x39424a, metalness:0.74, roughness:0.26 },
+    { name:'Ultra Red', color:0x8d1b23, metalness:0.55, roughness:0.22 },
+    { name:'Quicksilver', color:0x99a1a6, metalness:0.92, roughness:0.20 },
+    { name:'Solid Black', color:0x0d0f12, metalness:0.62, roughness:0.18 },
+  ];
+  const CAR_X = 5.05;
+  const upAxis = new THREE.Vector3(0,1,0);
 
-  function buildCar(z, side) {
+  function buildModelY(z, side, paint) {
     const car = new THREE.Group();
-    car.position.set(side * 4.6, 0, z);
+    car.position.set(side * CAR_X, 0, z);
     car.rotation.y = side > 0 ? Math.PI / 2 : -Math.PI / 2;
-    const body = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.62, 4.3), materials.carBody);
-    body.position.y = 0.72;
+
+    // 도장면 — 클리어코트가 있는 금속 페인트
+    const shell = new THREE.MeshPhysicalMaterial({
+      color: paint.color, metalness: paint.metalness, roughness: paint.roughness,
+      clearcoat: 1, clearcoatRoughness: 0.06, envMapIntensity: 1.7,
+    });
+
+    const body = new THREE.Mesh(kit.body, shell);
     body.castShadow = true;
     body.receiveShadow = true;
     car.add(body);
-    const nose = new THREE.Mesh(new THREE.BoxGeometry(1.84, 0.34, 0.5), materials.carBody);
-    nose.position.set(0, 0.52, 2.2);
-    car.add(nose);
-    const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.66, 0.62, 2.3), materials.carGlass);
-    cabin.position.set(0, 1.24, -0.1);
+
+    // 파노라믹 글라스 캐빈 — 앞유리에서 해치까지 한 장으로 이어지는 검은 유리
+    const cabin = new THREE.Mesh(kit.cabin, materials.carGlass);
     car.add(cabin);
-    const roof = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.08, 2.1), materials.carBody);
-    roof.position.set(0, 1.56, -0.15);
-    car.add(roof);
-    const skirt = new THREE.Mesh(new THREE.BoxGeometry(1.92, 0.14, 4.2), materials.chargerDark);
-    skirt.position.y = 0.4;
-    car.add(skirt);
-    for (const [x, zz] of [[-0.92, 1.35], [0.92, 1.35], [-0.92, -1.35], [0.92, -1.35]]) {
-      const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.36, 0.26, 16), materials.tire);
-      wheel.rotation.z = Math.PI / 2;
-      wheel.position.set(x, 0.36, zz);
-      car.add(wheel);
-      const rim = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.28, 12), materials.rim);
-      rim.rotation.z = Math.PI / 2;
-      rim.position.set(x, 0.36, zz);
-      car.add(rim);
+
+    // 록커 패널 · 휠 하우스 클래딩
+    for (const sx of [-1, 1]) {
+      addBox(car, THREE, 0.06, 0.17, 2.35, materials.trim, sx * 0.905, 0.33, 0, { cast:false });
     }
-    const tail = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.08, 0.05), new THREE.MeshBasicMaterial({ color: 0xff5a5a, toneMapped: false }));
-    tail.position.set(0, 0.9, -2.16);
-    car.add(tail);
-    // 충전구 (운전석 쪽 뒤 펜더)
-    const port = new THREE.Mesh(new THREE.CircleGeometry(0.09, 14), new THREE.MeshBasicMaterial({ color: 0x30403f, toneMapped: false }));
-    port.position.set(side > 0 ? -0.96 : 0.96, 0.86, -1.5);
-    port.rotation.y = side > 0 ? -Math.PI / 2 : Math.PI / 2;
+
+    for (const wz of [1.44, -1.44]) {
+      for (const sx of [-1, 1]) {
+        const arch = new THREE.Mesh(kit.arch, materials.trim);
+        arch.position.set(sx * 0.935, 0.37, wz);
+        arch.rotation.y = sx * Math.PI / 2;
+        car.add(arch);
+        const tire = new THREE.Mesh(kit.tire, materials.tire);
+        tire.rotation.z = Math.PI / 2;
+        tire.position.set(sx * 0.84, 0.37, wz);
+        tire.castShadow = true;
+        car.add(tire);
+        const face = new THREE.Mesh(kit.rimFace, materials.rimFace);
+        face.position.set(sx * 0.985, 0.37, wz);
+        face.rotation.y = sx * Math.PI / 2;
+        car.add(face);
+      }
+    }
+
+    // 플러시 도어 핸들
+    for (const sx of [-1, 1]) {
+      for (const hz of [0.6, -0.44]) {
+        addBox(car, THREE, 0.022, 0.028, 0.19, materials.chrome, sx * 0.952, 0.94, hz, { cast:false });
+      }
+    }
+
+    // 사이드 미러
+    for (const sx of [-1, 1]) {
+      addBox(car, THREE, 0.05, 0.045, 0.12, materials.trim, sx * 0.985, 1.14, 1.05, { cast:false });
+      addBox(car, THREE, 0.1, 0.09, 0.15, shell, sx * 1.045, 1.15, 1.04);
+    }
+
+    // 앞 — 그릴 없는 EV 노즈와 가는 LED 헤드램프
+    const frontBadge = new THREE.Mesh(kit.badgeGeo, kit.badgeMat);
+    frontBadge.position.set(0, 0.82, 2.12);
+    car.add(frontBadge);
+    for (const sx of [-1, 1]) {
+      const lamp = new THREE.Mesh(kit.headlamp, materials.headlight);
+      lamp.position.set(sx * 0.54, 0.8, 2.06);
+      lamp.rotation.y = sx * 0.24;
+      car.add(lamp);
+    }
+    addBox(car, THREE, 1.16, 0.14, 0.07, materials.trim, 0, 0.47, 2.2, { cast:false });
+    addBox(car, THREE, 1.6, 0.06, 0.1, materials.trim, 0, 0.33, 2.16, { cast:false });
+
+    // 뒤 — 풀위드 LED 테일바
+    addBox(car, THREE, 1.78, 0.15, 0.05, materials.tailhousing, 0, 1.0, -2.35, { cast:false });
+    addBox(car, THREE, 1.68, 0.055, 0.04, materials.tailbar, 0, 1.0, -2.375, { cast:false });
+    for (const sx of [-1, 1]) {
+      addBox(car, THREE, 0.05, 0.19, 0.045, materials.tailbar, sx * 0.815, 0.93, -2.356, { cast:false });
+    }
+    addBox(car, THREE, 1.34, 0.11, 0.09, materials.trim, 0, 0.38, -2.31, { cast:false });
+    const rearBadge = new THREE.Mesh(kit.badgeGeo, kit.badgeMat);
+    rearBadge.position.set(0, 0.84, -2.372);
+    rearBadge.rotation.y = Math.PI;
+    car.add(rearBadge);
+
+    // 충전구 — 뒤 왼쪽 펜더
+    const port = new THREE.Group();
+    port.position.set(0.94, 0.99, -1.8);
+    port.rotation.y = Math.PI / 2;
+    port.add(new THREE.Mesh(kit.portWell, kit.portWellMat));
+    port.add(new THREE.Mesh(kit.portLip, materials.chrome));
     car.add(port);
+
     group.add(car);
-    return { car, port };
+    const portWorld = new THREE.Vector3(0.94, 0.99, -1.8).applyAxisAngle(upAxis, car.rotation.y).add(car.position);
+    const normalWorld = new THREE.Vector3(1, 0, 0).applyAxisAngle(upAxis, car.rotation.y);
+    return { car, port, portWorld, normalWorld };
   }
 
   let spot = 1;
   for (const z of [6, 10, 14]) {
     for (const side of [-1, 1]) {
-      const built = buildCar(z, side);
+      const built = buildModelY(z, side, paints[(spot - 1) % paints.length]);
       // 충전기
       const charger = new THREE.Group();
       charger.position.set(side * 2.55, 0, z);
       addBox(charger, THREE, 0.42, 1.5, 0.34, materials.charger, 0, 0.75, 0);
       addBox(charger, THREE, 0.46, 0.08, 0.38, materials.chargerDark, 0, 1.52, 0);
-      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.11, 0.022, 8, 20), materials.accent);
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.11, 0.022, 8, 20), materials.accent.clone());
       ring.position.set(-side * 0.22, 1.18, 0);
       ring.rotation.y = Math.PI / 2;
       charger.add(ring);
       addBox(charger, THREE, 0.02, 0.28, 0.2, materials.chargerDark, -side * 0.22, 0.72, 0, { cast: false });
       group.add(charger);
-      // 케이블
+      // 케이블 · 플러그는 월드 좌표로 그린다(충전구에 정확히 닿게)
       const cable = new THREE.Mesh(new THREE.TubeGeometry(
-        new THREE.CatmullRomCurve3([
-          new THREE.Vector3(-side * 0.2, 1.0, 0),
-          new THREE.Vector3(-side * 0.55, 0.55, 0.05),
-          new THREE.Vector3(-side * 1.1, 0.5, -0.4),
-          new THREE.Vector3(-side * 2.0, 0.86, -1.5),
-        ]), 20, 0.028, 6, false), materials.cable);
-      charger.add(cable);
+        new THREE.CatmullRomCurve3([new THREE.Vector3(), new THREE.Vector3(0.01,0.01,0.01)]), 2, 0.028, 6, false), materials.cable);
+      cable.visible = false;
+      group.add(cable);
       const plug = new THREE.Group();
-      addBox(plug, THREE, 0.1, 0.1, 0.16, materials.chargerDark, 0, 0, 0);
+      addBox(plug, THREE, 0.09, 0.09, 0.14, materials.chargerDark, 0, 0, 0);
+      addBox(plug, THREE, 0.11, 0.11, 0.03, materials.chrome, 0, 0, -0.08, { cast:false });
       plug.visible = false;
       group.add(plug);
 
@@ -1113,8 +1282,8 @@ function makeTeslaRoom(THREE) {
   }
 
   const colliders = cars.map(item => ({
-    minX: item.side * 4.6 - 1.15, maxX: item.side * 4.6 + 1.15,
-    minZ: item.z - 2.3, maxZ: item.z + 2.3, h: 1.7,
+    minX: item.side * CAR_X - 2.4, maxX: item.side * CAR_X + 2.4,
+    minZ: item.z - 1.05, maxZ: item.z + 1.05, h: 1.7,
   }));
   colliders.push(
     ...chargers.map(item => ({ minX: item.side * 2.55 - 0.3, maxX: item.side * 2.55 + 0.3, minZ: item.z - 0.28, maxZ: item.z + 0.28, h: 1.7 })),
@@ -1168,18 +1337,29 @@ function makeTeslaRoom(THREE) {
       item.ring.material.color.setRGB(connection > 0.98 ? 0.45 : active ? 1 : 0.4, connection > 0.98 ? 0.95 : active ? 0.72 : 0.45, connection > 0.98 ? 0.75 : active ? 0.4 : 0.55);
       const inside = 1 - Math.min(1, connection);
       item.plug.visible = connection > 0.02;
-      item.plug.position.set(item.side * 4.6 - item.side * (0.96 - inside * 1.35), 0.86, item.z - 1.5);
-      if (item.plug.visible) {
-        const curve = new THREE.CatmullRomCurve3([
-          new THREE.Vector3(item.side * 2.4, 1.02, item.z),
-          new THREE.Vector3(item.side * 2.1, 0.5, item.z + 0.05),
-          new THREE.Vector3(item.side * 3.1, 0.48, item.z - 0.5),
-          new THREE.Vector3(item.side * 3.6, 0.82, item.z - 1.1),
-          item.plug.position.clone(),
-        ]);
-        item.cable.geometry.dispose();
-        item.cable.geometry = new THREE.TubeGeometry(curve, 18, 0.028, 6, false);
+      item.cable.visible = item.plug.visible;
+      if (!item.plug.visible) {
+        item.cableKey = '';
+        continue;
       }
+      const target = item.portWorld;
+      const approach = target.clone().addScaledVector(item.normalWorld, 0.62);
+      item.plug.position.lerpVectors(approach, target, 1 - inside);
+      item.plug.rotation.y = Math.atan2(item.normalWorld.x, item.normalWorld.z);
+      const key = connection.toFixed(2);
+      if (item.cableKey === key) continue;
+      item.cableKey = key;
+      const from = new THREE.Vector3(item.side * 2.33, 1.16, item.z);
+      const sag = new THREE.Vector3((from.x + target.x) / 2, 0.3, (from.z + target.z) / 2);
+      const curve = new THREE.CatmullRomCurve3([
+        from,
+        from.clone().setY(0.72),
+        sag,
+        target.clone().addScaledVector(item.normalWorld, 0.34).setY(0.78),
+        target,
+      ]);
+      item.cable.geometry.dispose();
+      item.cable.geometry = new THREE.TubeGeometry(curve, 24, 0.028, 6, false);
     }
   }
 

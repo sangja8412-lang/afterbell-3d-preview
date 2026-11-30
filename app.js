@@ -1,6 +1,6 @@
-import { chargingUpdate, roomUpdate } from './api.js?v=20261130e';
-import { configureMission, hideChargeGame, showChargeGame, updateMissionSpots } from './missions.js?v=20261130e';
-import { playAction, resetWalker, setChargingSpots, startCharging } from './walk.js?v=20261130e';
+import { chargingUpdate, roomUpdate } from './api.js?v=20261130f';
+import { configureMission, hideChargeGame, showChargeGame, updateMissionSpots } from './missions.js?v=20261130f';
+import { playAction, resetWalker, setChargingSpots, startCharging } from './walk.js?v=20261130f';
 
 const rooms = {
   IREN: {
@@ -210,7 +210,7 @@ new MutationObserver(() => {
   scrim.hidden = panel.hidden;
 }).observe(panel, { attributes: true, attributeFilter: ['hidden'] });
 scrim.onclick = () => {
-  const close = panel.querySelector('.mission-header button');
+  const close = panel.querySelector('.mission-header .close-btn');
   if (close) close.click();
 };
 scrim.hidden = panel.hidden;

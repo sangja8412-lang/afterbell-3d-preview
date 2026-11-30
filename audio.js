@@ -1,0 +1,267 @@
+// 아케이드 효과음 — 파일 없이 Web Audio API로 합성한다.
+// 브라우저는 첫 제스처 전에는 소리를 못 내므로, 탭·키 입력에서 컨텍스트를 깨운다.
+
+const MUTE_KEY = 'afterbell.sound';
+let context;
+let master;
+let noiseBuffer;
+let muted = false;
+try {
+  muted = localStorage.getItem(MUTE_KEY) === 'off';
+} catch {}
+
+function ensure() {
+  if (context !== undefined) return context;
+  try {
+    const Audio = window.AudioContext || window.webkitAudioContext;
+    if (!Audio) {
+      context = null;
+      return context;
+    }
+    context = new Audio();
+    master = context.createGain();
+    master.gain.value = muted ? 0 : 0.6;
+    const limiter = context.createDynamicsCompressor();
+    limiter.threshold.value = -14;
+    limiter.knee.value = 12;
+    limiter.ratio.value = 8;
+    limiter.attack.value = 0.004;
+    limiter.release.value = 0.16;
+    master.connect(limiter);
+    limiter.connect(context.destination);
+  } catch {
+    context = null;
+  }
+  return context;
+}
+
+export function unlockAudio() {
+  const ctx = ensure();
+  if (ctx && ctx.state !== 'running') ctx.resume().catch(() => {});
+}
+
+export function audioMuted() {
+  return muted;
+}
+
+export function setMuted(next) {
+  muted = Boolean(next);
+  if (master && context) {
+    master.gain.cancelScheduledValues(context.currentTime);
+    master.gain.setTargetAtTime(muted ? 0 : 0.6, context.currentTime, 0.02);
+  }
+  try {
+    localStorage.setItem(MUTE_KEY, muted ? 'off' : 'on');
+  } catch {}
+  if (!muted) unlockAudio();
+}
+
+export function toggleMute() {
+  setMuted(!muted);
+  return muted;
+}
+
+addEventListener('pointerdown', unlockAudio, { once: true, capture: true });
+addEventListener('keydown', unlockAudio, { once: true, capture: true });
+
+function ready() {
+  if (muted) return undefined;
+  const ctx = ensure();
+  if (!ctx || ctx.state !== 'running') {
+    if (ctx) ctx.resume().catch(() => {});
+    if (!ctx || ctx.state !== 'running') return undefined;
+  }
+  return ctx;
+}
+
+function tone({ freq = 440, to = freq, type = 'square', dur = 0.12, gain = 0.18, delay = 0, attack = 0.006, glide = 'exp', lowpass }) {
+  const ctx = ready();
+  if (!ctx) return;
+  const t0 = ctx.currentTime + delay;
+  const osc = ctx.createOscillator();
+  osc.type = type;
+  osc.frequency.setValueAtTime(Math.max(20, freq), t0);
+  if (to !== freq) {
+    const target = Math.max(20, to);
+    if (glide === 'exp') osc.frequency.exponentialRampToValueAtTime(target, t0 + dur);
+    else osc.frequency.linearRampToValueAtTime(target, t0 + dur);
+  }
+  const env = ctx.createGain();
+  env.gain.setValueAtTime(0.0001, t0);
+  env.gain.exponentialRampToValueAtTime(gain, t0 + attack);
+  env.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+  let node = osc;
+  if (lowpass) {
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(lowpass, t0);
+    filter.Q.value = 1.2;
+    node.connect(filter);
+    node = filter;
+  }
+  node.connect(env);
+  env.connect(master);
+  osc.start(t0);
+  osc.stop(t0 + dur + 0.03);
+}
+
+function noise({ dur = 0.2, gain = 0.16, from = 4200, to = 400, type = 'bandpass', q = 1, delay = 0 }) {
+  const ctx = ready();
+  if (!ctx) return;
+  if (!noiseBuffer) {
+    const length = Math.ceil(ctx.sampleRate * 0.7);
+    noiseBuffer = ctx.createBuffer(1, length, ctx.sampleRate);
+    const data = noiseBuffer.getChannelData(0);
+    for (let i = 0; i < length; i++) data[i] = Math.random() * 2 - 1;
+  }
+  const t0 = ctx.currentTime + delay;
+  const src = ctx.createBufferSource();
+  src.buffer = noiseBuffer;
+  const filter = ctx.createBiquadFilter();
+  filter.type = type;
+  filter.frequency.setValueAtTime(from, t0);
+  filter.frequency.exponentialRampToValueAtTime(Math.max(40, to), t0 + dur);
+  filter.Q.value = q;
+  const env = ctx.createGain();
+  env.gain.setValueAtTime(0.0001, t0);
+  env.gain.exponentialRampToValueAtTime(gain, t0 + 0.012);
+  env.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+  src.connect(filter);
+  filter.connect(env);
+  env.connect(master);
+  src.start(t0);
+  src.stop(t0 + dur + 0.02);
+}
+
+export const sfx = {
+  tap() {
+    tone({ freq: 1180, type: 'square', dur: 0.045, gain: 0.07 });
+  },
+  paddle() {
+    tone({ freq: 520, to: 760, type: 'triangle', dur: 0.07, gain: 0.1 });
+  },
+  pop(step = 1) {
+    const n = Math.min(14, Math.max(0, step));
+    tone({ freq: 360 * Math.pow(1.075, n), to: 700 * Math.pow(1.06, n), type: 'triangle', dur: 0.11, gain: 0.16 });
+    noise({ dur: 0.08, gain: 0.05, from: 5200, to: 2400, type: 'highpass' });
+  },
+  ice() {
+    noise({ dur: 0.34, gain: 0.19, from: 6800, to: 620, type: 'bandpass', q: 0.7 });
+    tone({ freq: 1460, to: 2280, type: 'sine', dur: 0.16, gain: 0.07 });
+    tone({ freq: 640, to: 240, type: 'sine', dur: 0.28, gain: 0.09, delay: 0.02 });
+  },
+  misfire() {
+    tone({ freq: 220, to: 150, type: 'square', dur: 0.08, gain: 0.07 });
+  },
+  steam() {
+    noise({ dur: 0.5, gain: 0.1, from: 2200, to: 380, type: 'highpass' });
+  },
+  alarm() {
+    tone({ freq: 880, type: 'square', dur: 0.14, gain: 0.1 });
+    tone({ freq: 660, type: 'square', dur: 0.14, gain: 0.1, delay: 0.17 });
+    tone({ freq: 880, type: 'square', dur: 0.12, gain: 0.09, delay: 0.34 });
+  },
+  buzzer() {
+    tone({ freq: 128, to: 96, type: 'square', dur: 0.34, gain: 0.13 });
+    tone({ freq: 132, to: 99, type: 'sawtooth', dur: 0.3, gain: 0.07, delay: 0.01 });
+    noise({ dur: 0.2, gain: 0.05, from: 900, to: 180, type: 'lowpass' });
+  },
+  fail() {
+    [440, 392, 330, 246].forEach((freq, i) => {
+      tone({ freq, to: freq * 0.94, type: 'sawtooth', dur: 0.22, gain: 0.1, delay: i * 0.13 });
+    });
+    noise({ dur: 0.9, gain: 0.08, from: 1800, to: 90, delay: 0.2 });
+  },
+  zap() {
+    tone({ freq: 1900, to: 170, type: 'sawtooth', dur: 0.16, gain: 0.12 });
+    noise({ dur: 0.14, gain: 0.11, from: 5200, to: 900, type: 'bandpass', q: 1.6 });
+  },
+  laser() {
+    tone({ freq: 2600, to: 520, type: 'sawtooth', dur: 0.1, gain: 0.07 });
+    tone({ freq: 1560, to: 320, type: 'square', dur: 0.09, gain: 0.04, delay: 0.02 });
+  },
+  tick() {
+    tone({ freq: 1520, type: 'square', dur: 0.035, gain: 0.055 });
+  },
+  pulse() {
+    tone({ freq: 640, to: 960, type: 'triangle', dur: 0.1, gain: 0.09 });
+  },
+  wave() {
+    [392, 523, 659].forEach((freq, i) => {
+      tone({ freq, type: 'triangle', dur: 0.16, gain: 0.1, delay: i * 0.09 });
+    });
+    noise({ dur: 0.4, gain: 0.05, from: 5200, to: 1200, type: 'highpass', delay: 0.02 });
+  },
+  combo(step) {
+    const n = Math.min(10, Math.max(0, step));
+    tone({ freq: 520 * Math.pow(1.08, n), to: 1040 * Math.pow(1.05, n), type: 'square', dur: 0.12, gain: 0.1 });
+  },
+  fever() {
+    [523, 659, 784, 1046].forEach((freq, i) => {
+      tone({ freq, type: 'square', dur: 0.12, gain: 0.09, delay: i * 0.06 });
+    });
+    noise({ dur: 0.6, gain: 0.08, from: 7000, to: 1400, type: 'highpass' });
+  },
+  fanfare() {
+    [523, 659, 784, 1046, 1318].forEach((freq, i) => {
+      tone({ freq, type: 'triangle', dur: 0.28, gain: 0.13, delay: i * 0.1 });
+      tone({ freq: freq * 2, type: 'sine', dur: 0.2, gain: 0.05, delay: i * 0.1 });
+    });
+    noise({ dur: 0.9, gain: 0.06, from: 8000, to: 2000, type: 'highpass', delay: 0.1 });
+  },
+  sparkle() {
+    for (let i = 0; i < 7; i++) {
+      tone({
+        freq: 1400 + Math.random() * 2200,
+        type: 'sine',
+        dur: 0.1 + Math.random() * 0.08,
+        gain: 0.05,
+        delay: i * 0.055,
+      });
+    }
+  },
+  overcharge() {
+    tone({ freq: 300, to: 1500, type: 'sawtooth', dur: 0.5, gain: 0.1 });
+    noise({ dur: 0.4, gain: 0.08, from: 900, to: 5000, type: 'bandpass', q: 0.6, delay: 0.3 });
+  },
+};
+
+// 충전 중 전기 웅웅거림 — 시작/정지 핸들을 돌려준다.
+export function startHum() {
+  const ctx = ready();
+  if (!ctx) return { level() {}, stop() {} };
+  const oscA = ctx.createOscillator();
+  const oscB = ctx.createOscillator();
+  oscA.type = 'sawtooth';
+  oscB.type = 'sine';
+  oscA.frequency.value = 58;
+  oscB.frequency.value = 87;
+  const filter = ctx.createBiquadFilter();
+  filter.type = 'lowpass';
+  filter.frequency.value = 420;
+  filter.Q.value = 4;
+  const env = ctx.createGain();
+  env.gain.value = 0.0001;
+  env.gain.exponentialRampToValueAtTime(0.055, ctx.currentTime + 0.12);
+  oscA.connect(filter);
+  oscB.connect(filter);
+  filter.connect(env);
+  env.connect(master);
+  oscA.start();
+  oscB.start();
+  return {
+    level(value) {
+      const v = Math.max(0, Math.min(1, value));
+      const t = ctx.currentTime;
+      env.gain.setTargetAtTime(0.03 + v * 0.06, t, 0.05);
+      filter.frequency.setTargetAtTime(280 + v * 900, t, 0.08);
+      oscA.frequency.setTargetAtTime(52 + v * 24, t, 0.1);
+    },
+    stop() {
+      const t = ctx.currentTime;
+      env.gain.setTargetAtTime(0.0001, t, 0.06);
+      oscA.stop(t + 0.5);
+      oscB.stop(t + 0.5);
+    },
+  };
+}
