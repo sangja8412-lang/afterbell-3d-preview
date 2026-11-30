@@ -488,9 +488,9 @@ function coolingRush({ finish,status }) {
 /* ----------------------- SOXL · 웨이퍼 레이저 스캔 ----------------------- */
 
 const WAFER_WAVES = [
-  { defects: 4, time: 14 },
-  { defects: 5, time: 13 },
-  { defects: 6, time: 12 },
+  { defects: 3, time: 18 },
+  { defects: 4, time: 17 },
+  { defects: 5, time: 16 },
 ];
 
 function waferRush({ finish,status }) {
@@ -664,7 +664,7 @@ function waferRush({ finish,status }) {
         (awarded ? ' ✦ 웨이퍼 검사 인증 배지 획득!' : ''));
       return;
     }
-    fail('수율 ' + yieldValue().toFixed(1) + '% · 미검출 ' + (TOTAL - fixed) + '개');
+    fail('미검출 ' + (TOTAL - fixed) + '개');
   }
 
   function fail(reason) {
