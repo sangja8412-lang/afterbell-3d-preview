@@ -1,5 +1,5 @@
-import { equipBadge, playAction, updateStationProgress, visitStation, setRackFailure } from './walk.js?v=20261130i';
-import { audioMuted, sfx, startHum as startHumEngine, toggleMute, unlockAudio } from './audio.js?v=20261130i';
+import { equipBadge, enterSmash, playAction, updateStationProgress, visitStation, setRackFailure } from './walk.js?v=20261201a';
+import { audioMuted, sfx, startHum as startHumEngine, toggleMute, unlockAudio } from './audio.js?v=20261201a';
 
 const start = document.querySelector('#mission-start');
 const panel = document.querySelector('#mission-panel');
@@ -171,7 +171,7 @@ function showMission() {
     start.focus();
   }
 
-  function finish(message) {
+  function finish(message, failed = false) {
     activeGame?.stop();
     activeGame = undefined;
     releaseMission();
@@ -180,6 +180,12 @@ function showMission() {
     for (const item of panel.querySelectorAll('.game button')) item.disabled = true;
     status.textContent = message;
     notify(message);
+    // 실패 결과 화면에서도 바로 파쇄장으로 — 스트레스를 부수러 가는 길.
+    if (failed && !panel.querySelector('.mission-smash')) {
+      const smashBtn = button('💥 부수러 가기', () => enterSmash());
+      smashBtn.className = 'mission-smash';
+      panel.insertBefore(smashBtn, retry);
+    }
     retry.focus({ preventScroll:true });
   }
 
@@ -468,7 +474,7 @@ function coolingRush({ finish,status }) {
     setRackFailure(true);
     sfx.fail();
     paint();
-    finish('서버 랙 전체 셧다운 · 냉각 ' + Math.round(score / GOAL * 100) + '%에서 멈췄어요');
+    finish('서버 랙 전체 셧다운 · 냉각 ' + Math.round(score / GOAL * 100) + '%에서 멈췄어요', true);
   }
 
   status.textContent = '랙을 눌러 냉각을 시작하세요 · 74°C면 HOT, 88°C면 CRITICAL';
@@ -673,7 +679,7 @@ function waferRush({ finish,status }) {
     stop();
     root.classList.add('outage');
     sfx.fail();
-    finish(reason + ' · 수율 ' + yieldValue().toFixed(1) + '%');
+    finish(reason + ' · 수율 ' + yieldValue().toFixed(1) + '%', true);
   }
 
   function frame(now) {
@@ -938,7 +944,10 @@ export function showChargeGame(spot,finishCharging) {
       paint();
     });
     retry.className = 'charge-retry';
-    root.append(retry);
+    // 과충전으로 실패한 자리에서도 바로 부수러 갈 수 있게 한다.
+    const smashBtn = button('💥 부수러 가기', () => enterSmash());
+    smashBtn.className = 'charge-retry charge-smash';
+    root.append(retry, smashBtn);
   }
 
   function tick(now) {

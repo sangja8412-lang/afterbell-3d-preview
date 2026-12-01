@@ -224,6 +224,58 @@ export const sfx = {
     tone({ freq: 300, to: 1500, type: 'sawtooth', dur: 0.5, gain: 0.1 });
     noise({ dur: 0.4, gain: 0.08, from: 900, to: 5000, type: 'bandpass', q: 0.6, delay: 0.3 });
   },
+  /* ------------------------- 부수기 모드 타격음 ------------------------- */
+  // 아이렌 · 묵직한 금속과 스파크
+  smashMetal() {
+    tone({ freq: 118, to: 54, type: 'sine', dur: 0.22, gain: 0.2 });
+    tone({ freq: 1540, to: 880, type: 'triangle', dur: 0.13, gain: 0.055, delay: 0.005 });
+    noise({ dur: 0.16, gain: 0.085, from: 3600, to: 1200, type: 'bandpass', q: 1.1 });
+  },
+  smashMetalBreak() {
+    tone({ freq: 240, to: 62, type: 'sawtooth', dur: 0.55, gain: 0.16 });
+    tone({ freq: 1860, to: 1240, type: 'triangle', dur: 0.4, gain: 0.06 });
+    tone({ freq: 2640, to: 1900, type: 'sine', dur: 0.32, gain: 0.045, delay: 0.03 });
+    noise({ dur: 0.85, gain: 0.11, from: 4200, to: 220, type: 'lowpass' });
+    for (let i = 0; i < 5; i++) {
+      noise({ dur: 0.1, gain: 0.05, from: 2600 - i * 220, to: 700, type: 'bandpass', delay: 0.12 + i * 0.07 });
+    }
+  },
+  // SOXL · 날카로운 실리콘·유리
+  smashSilicon() {
+    noise({ dur: 0.08, gain: 0.13, from: 9200, to: 3200, type: 'highpass' });
+    tone({ freq: 3400, to: 1500, type: 'sine', dur: 0.06, gain: 0.06 });
+    tone({ freq: 780, to: 520, type: 'triangle', dur: 0.1, gain: 0.05, delay: 0.01 });
+  },
+  smashGlass() {
+    [2600, 3400, 4300].forEach((freq, i) => {
+      tone({ freq, to: freq * 0.92, type: 'sine', dur: 0.13, gain: 0.055, delay: i * 0.03 });
+    });
+    noise({ dur: 0.24, gain: 0.1, from: 8800, to: 2600, type: 'highpass' });
+  },
+  smashSiliconBreak() {
+    noise({ dur: 0.18, gain: 0.16, from: 9800, to: 3400, type: 'highpass' });
+    for (let i = 0; i < 12; i++) {
+      noise({ dur: 0.07 + Math.random() * 0.06, gain: 0.05, from: 8000 + Math.random() * 2000, to: 1800, type: 'highpass', delay: 0.03 + i * 0.045 + Math.random() * 0.02 });
+    }
+    [3200, 4100, 5200].forEach((freq, i) => {
+      tone({ freq, type: 'sine', dur: 0.3, gain: 0.04, delay: 0.05 + i * 0.06 });
+    });
+    noise({ dur: 0.5, gain: 0.06, from: 2200, to: 300, type: 'bandpass', delay: 0.2 });
+  },
+  // 테슬라 · 차체 타격과 범퍼 탈락
+  smashCar() {
+    tone({ freq: 126, to: 58, type: 'sine', dur: 0.26, gain: 0.21 });
+    tone({ freq: 330, to: 186, type: 'triangle', dur: 0.14, gain: 0.06, delay: 0.01 });
+    noise({ dur: 0.22, gain: 0.08, from: 1500, to: 380, type: 'bandpass', q: 0.9 });
+    noise({ dur: 0.1, gain: 0.05, from: 6200, to: 2800, type: 'highpass', delay: 0.02 });
+  },
+  smashBumper() {
+    tone({ freq: 96, to: 46, type: 'sine', dur: 0.4, gain: 0.2 });
+    tone({ freq: 1180, to: 620, type: 'square', dur: 0.18, gain: 0.06 });
+    noise({ dur: 0.3, gain: 0.11, from: 2600, to: 240, type: 'lowpass' });
+    noise({ dur: 0.5, gain: 0.07, from: 1200, to: 160, type: 'bandpass', delay: 0.16 });
+    tone({ freq: 210, to: 120, type: 'triangle', dur: 0.24, gain: 0.07, delay: 0.22 });
+  },
 };
 
 // 충전 중 전기 웅웅거림 — 시작/정지 핸들을 돌려준다.

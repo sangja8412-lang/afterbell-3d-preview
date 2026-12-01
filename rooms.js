@@ -1023,8 +1023,8 @@ function teslaBadgeTexture(THREE) {
   }, { clamp: true });
 }
 
-// Model Y 차체 키트 — 모든 차가 지오메트리를 공유한다.
-function makeModelYKit(THREE) {
+// Model Y 차체 키트 — 모든 차가 지오메트리를 공유한다. (부수기 모드 폐차장도 같은 키트를 쓴다)
+export function makeModelYKit(THREE) {
   const smoothShape = (points, tail = []) => {
     const curve = new THREE.SplineCurve(points.map(([x, y]) => new THREE.Vector2(x, y)));
     const shape = new THREE.Shape(curve.getPoints(56));

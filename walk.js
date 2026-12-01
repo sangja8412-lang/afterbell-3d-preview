@@ -1,9 +1,10 @@
 // 아이렌 관제실 → SOXL·테슬라로 이어지는 3D 이동·상호작용 엔진.
 // 화면 스와이프로 시점 회전, 바닥 탭으로 걸어 이동, 랙·벽 충돌과 카메라 가림 방지까지 담당한다.
 
-import * as THREE from './vendor/three.module.js?v=20261130i';
-import { createCapybara } from './character.js?v=20261130i';
-import { buildRoom } from './rooms.js?v=20261130i';
+import * as THREE from './vendor/three.module.js?v=20261201a';
+import { createCapybara } from './character.js?v=20261201a';
+import { buildRoom } from './rooms.js?v=20261201a';
+import { createSmashArena } from './smash.js?v=20261201a';
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const damp = (current, target, rate, dt) => current + (target - current) * (1 - Math.exp(-rate * dt));
@@ -14,6 +15,11 @@ const doorsBar = document.querySelector('#doors');
 const hint = document.querySelector('#walk-hint');
 const sceneEl = document.querySelector('.scene');
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const smashHud = document.querySelector('#smash-hud');
+const smashTitle = document.querySelector('#smash-title');
+const smashState = document.querySelector('#smash-state');
+const smashFill = document.querySelector('#smash-fill');
+const smashPercent = document.querySelector('#smash-percent');
 
 const scene = new THREE.Scene();
 scene.fog = new THREE.FogExp2(0x0a141a, 0.0105);
@@ -178,6 +184,10 @@ const view = { yaw: 0, pitch: 0.2, distance: 4.9 };
 const cameraLook = new THREE.Vector3();
 let camPosition = new THREE.Vector3();
 let shake = 0;
+
+// 부수기 모드 — 켜져 있는 동안은 파쇄장 씬을 그리고, 방 상태는 그대로 둔다.
+let smash;
+let smashHudKey = '';
 
 const actions = {
   cool: { pose: 'cool', duration: 1700 },
@@ -388,7 +398,7 @@ canvas.addEventListener('pointerdown', event => {
   } else if (pointers.size === 2) {
     const [a, b] = [...pointers.values()];
     pinchStart = Math.hypot(a.x - b.x, a.y - b.y);
-    pinchDistance = view.distance;
+    pinchDistance = smash ? smash.distance : view.distance;
     drag = null;
   }
 });
@@ -400,7 +410,11 @@ canvas.addEventListener('pointermove', event => {
   if (pointers.size === 2) {
     const [a, b] = [...pointers.values()];
     const distance = Math.hypot(a.x - b.x, a.y - b.y);
-    if (pinchStart > 0) view.distance = clamp(pinchDistance * (pinchStart / distance), 2.6, 7.4);
+    if (pinchStart > 0 && distance > 4) {
+      const next = pinchDistance * (pinchStart / distance);
+      if (smash) smash.distance = clamp(next, 2.2, 8.6);
+      else view.distance = clamp(next, 2.6, 7.4);
+    }
     return;
   }
   if (!drag) return;
@@ -408,8 +422,13 @@ canvas.addEventListener('pointermove', event => {
   const dy = event.clientY - previous.y;
   drag.moved += Math.abs(dx) + Math.abs(dy);
   if (drag.moved > 6) {
-    view.yaw -= dx * 0.0062;
-    view.pitch = clamp(view.pitch + dy * 0.0042, -0.16, 0.86);
+    if (smash) {
+      smash.yaw -= dx * 0.0055;
+      smash.pitch = clamp(smash.pitch + dy * 0.0032, -0.04, 0.72);
+    } else {
+      view.yaw -= dx * 0.0062;
+      view.pitch = clamp(view.pitch + dy * 0.0042, -0.16, 0.86);
+    }
     event.preventDefault();
   }
 });
@@ -422,7 +441,8 @@ function endPointer(event) {
   if (!wasDrag) return;
   if (wasDrag.moved < 8 && performance.now() - wasDrag.at < 420) {
     lastTapAt = performance.now();
-    pickFloor(event);
+    if (smash) smashTap(event);
+    else pickFloor(event);
   }
 }
 canvas.addEventListener('pointerup', endPointer);
@@ -497,6 +517,7 @@ if (joystickPad && joystickKnob) {
 }
 
 function stickStep(dt) {
+  if (smash) return;
   const forward = -joystick.y;
   const side = joystick.x;
   const forwardX = Math.sin(view.yaw);
@@ -617,6 +638,145 @@ export function resetWalker(nextMarket) {
   enterZone(0, false);
 }
 
+/* -------------------------------- 부수기 모드 -------------------------------- */
+// 방 상태(예약·커피·배지)는 그대로 둔 채, 화면만 파쇄장 씬으로 바꾼다.
+// 파괴 상태는 이 화면(로컬)의 지오메트리에만 남고 저장소에는 아무것도 쓰지 않는다.
+
+// 세로 폰 화면에서도 부수는 물건이 잘리지 않게 화각과 거리를 계산한다.
+function smashFov() {
+  return camera.aspect < 0.62 ? 74 : 64;
+}
+
+function smashFitDistance() {
+  if (!smash) return 4.6;
+  const space = smash.arena.space;
+  const tanV = Math.tan((camera.fov * Math.PI) / 360);
+  const tanH = Math.max(0.14, tanV * camera.aspect);
+  return clamp((space.span ?? 3) / 2 / tanH + (space.pad ?? 0), 2.4, 16);
+}
+
+function smashCamera(dt = 0) {
+  if (!smash) return;
+  const look = smash.look;
+  const horizontal = Math.cos(smash.pitch) * smash.distance;
+  desired.set(
+    look.x - Math.sin(smash.yaw) * horizontal,
+    look.y + Math.sin(smash.pitch) * smash.distance,
+    look.z - Math.cos(smash.yaw) * horizontal,
+  );
+  if (dt > 0 && !reducedMotion) camPosition.lerp(desired, 1 - Math.exp(-dt * 12));
+  else camPosition.copy(desired);
+  camera.position.copy(camPosition);
+  const amount = smash.arena.shake();
+  if (amount > 0) {
+    camera.position.x += (Math.random() - 0.5) * amount * 0.16;
+    camera.position.y += (Math.random() - 0.5) * amount * 0.12;
+  }
+  camera.lookAt(look.x, look.y, look.z);
+}
+
+function paintSmashHud(force = false) {
+  if (!smash || !smashHud) return;
+  const state = smash.arena.stats();
+  const key = state.percent + ':' + state.broken + ':' + state.total;
+  if (!force && key === smashHudKey) return;
+  smashHudKey = key;
+  if (smashFill) smashFill.style.width = state.percent + '%';
+  if (smashPercent) smashPercent.textContent = state.percent + '%';
+  if (smashState) {
+    smashState.textContent = state.complete ? '완전 분쇄 · 다시 채우기' : state.broken + '/' + state.total + ' 파괴';
+  }
+  smashHud.classList.toggle('complete', state.complete);
+}
+
+function toast(message) {
+  document.dispatchEvent(new CustomEvent('afterbell:toast', { detail: { message } }));
+}
+
+function smashTap(event) {
+  if (!smash) return;
+  const spot = canvasPoint(event);
+  const raycaster = new THREE.Raycaster();
+  raycaster.setFromCamera(new THREE.Vector2((spot.x / spot.w) * 2 - 1, -(spot.y / spot.h) * 2 + 1), camera);
+  const intersection = smash.arena.pick(raycaster);
+  if (!intersection) return;
+  const result = smash.arena.strike(intersection);
+  paintSmashHud(true);
+  if (!result) return;
+  if (result.result?.sound === 'break') {
+    const state = smash.arena.stats();
+    toast(state.complete
+      ? '💥 ' + result.target.label + ' 완파! 전부 부쉈어요. 다시 채우기로 복구할 수 있어요.'
+      : '💥 ' + result.target.label + ' 파괴!');
+  }
+}
+
+export function smashActive() {
+  return Boolean(smash);
+}
+
+export function enterSmash() {
+  if (smash) return;
+  if (!renderer) {
+    toast('이 브라우저에서는 3D 파쇄장을 열 수 없어요.');
+    return;
+  }
+  cancelStationTrip();
+  if (charging) cancelCharging();
+  target.x = player.x;
+  target.z = player.z;
+  const panel = document.querySelector('#mission-panel');
+  if (panel) panel.hidden = true;
+  const arena = createSmashArena(THREE, market, { reducedMotion, environment: scene.environment });
+  const space = arena.space;
+  smash = {
+    market,
+    arena,
+    look: { x: space.view.target.x, y: space.view.target.y, z: space.view.target.z },
+    yaw: space.view.yaw,
+    pitch: space.view.pitch,
+    distance: space.view.distance,
+  };
+  camera.fov = smashFov();
+  camera.updateProjectionMatrix();
+  smash.distance = smashFitDistance();
+  smashHudKey = '';
+  document.querySelector('#app').dataset.mode = 'smash';
+  if (smashHud) smashHud.hidden = false;
+  if (smashTitle) smashTitle.textContent = space.targets;
+  paintSmashHud(true);
+  releaseJoystick();
+  smashCamera(0);
+  document.dispatchEvent(new CustomEvent('afterbell:smash', {
+    detail: { active: true, market, title: space.title, message: '💥 ' + space.tip },
+  }));
+}
+
+export function exitSmash() {
+  if (!smash) return;
+  smash.arena.dispose();
+  smash = undefined;
+  smashHudKey = '';
+  document.querySelector('#app').dataset.mode = 'room';
+  if (smashHud) {
+    smashHud.hidden = true;
+    smashHud.classList.remove('complete');
+  }
+  releaseJoystick();
+  snapCamera();
+  camera.fov = camera.aspect < 0.55 ? 66 : camera.aspect < 0.75 ? 62 : 56;
+  camera.updateProjectionMatrix();
+  document.dispatchEvent(new CustomEvent('afterbell:smash', { detail: { active: false, market } }));
+}
+
+export function refillSmash() {
+  if (!smash) return;
+  smash.arena.reset();
+  smashHudKey = '';
+  paintSmashHud(true);
+  toast('🔄 부서진 물건을 새로 채웠어요.');
+}
+
 /* -------------------------------- 렌더 루프 -------------------------------- */
 
 let previous = 0;
@@ -636,6 +796,21 @@ function frame(nowMs) {
   const now = nowMs / 1000;
   const dt = previous ? Math.min(0.05, now - previous) : 0.016;
   previous = now;
+
+  // 부수기 모드 — 파쇄장 씬만 그리고 방·캐릭터는 잠시 내려둔다.
+  if (smash) {
+    smash.arena.update(dt);
+    smashCamera(dt);
+    capybara.root.visible = false;
+    paintSmashHud();
+    renderer.render(smash.arena.scene, camera);
+    if (!scene.userData.ready) {
+      scene.userData.ready = true;
+      document.querySelector('#scene-loading')?.classList.add('ready');
+    }
+    requestAnimationFrame(frame);
+    return;
+  }
 
   // 이동 — 조이스틱을 잡고 있으면 그 방향으로, 아니면 탭한 목표점으로 걷는다
   const stickHeld = joystick.mag > 0.12;
@@ -774,7 +949,12 @@ function resize() {
   camera.aspect = aspect;
   camera.updateProjectionMatrix();
   renderer?.setSize(width, height, false);
-  if (room) snapCamera();
+  if (smash) {
+    camera.fov = smashFov();
+    camera.updateProjectionMatrix();
+    smash.distance = smashFitDistance();
+    smashCamera(0);
+  } else if (room) snapCamera();
 }
 
 new ResizeObserver(resize).observe(canvas);
@@ -788,6 +968,38 @@ if (renderer) requestAnimationFrame(frame);
 else document.querySelector('#scene-loading')?.classList.remove('ready');
 
 // 검증용 최소 디버그 핸들 — 위치·시점·방 상태를 읽기만 한다.
-window.__afterbellDebug = { player, target, view, getRoom: () => room, getZone: () => zone, frames: () => frameCount };
+window.__afterbellDebug = {
+  player, target, view,
+  getRoom: () => room,
+  getZone: () => zone,
+  frames: () => frameCount,
+  // 부수기 모드 검증용 — 대상의 화면 좌표와 파괴 정도를 읽는다.
+  smashTargets: () => (smash ? smash.arena.targets.map(item => {
+    const box = new THREE.Box3().setFromObject(item.hitMeshes[0]);
+    const center = box.getCenter(new THREE.Vector3());
+    const projected = center.clone().project(camera);
+    return {
+      key: item.key,
+      label: item.label,
+      hits: item.value(),
+      threshold: item.threshold,
+      broken: item.broken(),
+      x: (projected.x * 0.5 + 0.5) * window.innerWidth,
+      y: (-projected.y * 0.5 + 0.5) * window.innerHeight,
+    };
+  }) : []),
+  smashStats: () => (smash ? smash.arena.stats() : undefined),
+  smashScene: () => smash?.arena.scene,
+  // 느린 소프트웨어 렌더링 검증용 — 연출 시간만 앞당긴다(파괴 상태는 그대로).
+  smashStep: seconds => {
+    if (!smash) return;
+    const step = 1 / 30;
+    for (let t = 0; t < seconds; t += step) smash.arena.update(step);
+  },
+  smashView: () => (smash ? {
+    yaw: smash.yaw, pitch: smash.pitch, distance: smash.distance, fov: camera.fov, aspect: camera.aspect,
+    camera: camera.position.toArray(),
+  } : undefined),
+};
 
 export { scene, camera, renderer };

@@ -7,7 +7,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>장마감 대기실 · 아이렌 관제실 3D</title>
-<link rel="stylesheet" href="./style.css?v=20261130i">
+<link rel="stylesheet" href="./style.css?v=20261201a">
 </head>
 <body>
 <main id="app" data-theme="IREN">
@@ -44,7 +44,7 @@
   </div>
   <p id="status" class="hud-status" role="status"></p>
   <div id="reaction" class="toast" role="status"></div>
-  <p id="walk-hint" class="sr-only">화면을 끌어 시점 회전 · 조이스틱으로 이동 · 바닥을 눌러 이동</p>
+  <p id="walk-hint" class="sr-only">화면을 끌어 시점 회전 · 조이스틱으로 이동 · 바닥을 눌러 이동 · 부수기 모드에서는 장비를 눌러 부수기</p>
 </div>
 
 <div id="joystick" class="joystick" role="application" aria-label="이동 조이스틱">
@@ -62,8 +62,22 @@
     <button id="drink" type="button"><span class="ico" aria-hidden="true">☕</span><span class="lbl">커피 마시기</span></button>
     <button id="coffee" type="button"><span class="ico" aria-hidden="true">↗</span><span class="lbl">커피 건네기</span></button>
     <button id="mission-start" type="button" hidden>서버 랙 냉각</button>
+    <button id="smash-enter" type="button"><span class="ico" aria-hidden="true">💥</span><span class="lbl">부수러 가기</span></button>
   </div>
 </div>
+
+<section id="smash-hud" class="smash-hud glass" hidden aria-label="부수기 모드">
+  <div class="smash-head">
+    <span class="smash-tag">파쇄 모드</span>
+    <strong id="smash-title">폐서버 랙 · 모니터</strong>
+    <span id="smash-state" class="smash-state">0/2 파괴</span>
+  </div>
+  <div class="smash-meter"><i id="smash-fill"></i><b id="smash-percent">0%</b></div>
+  <div class="smash-actions">
+    <button id="smash-refill" type="button">🔄 다시 채우기</button>
+    <button id="smash-exit" type="button">← 방으로 돌아가기</button>
+  </div>
+</section>
 
 <button id="mission-scrim" class="scrim" type="button" aria-label="미션 닫기" hidden></button>
 <section id="mission-panel" aria-labelledby="mission-title" hidden></section>
@@ -79,6 +93,6 @@
   const nativeError = console.error.bind(console);
   console.error = (...args) => { record('console.error', args.join(' ')); nativeError(...args); };
 </script>
-<script type="module" src="./app.js?v=20261130i"></script>
+<script type="module" src="./app.js?v=20261201a"></script>
 </body>
 </html>

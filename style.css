@@ -225,7 +225,7 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
 }
 #doors button:active { background: rgba(255, 255, 255, .16); }
 
-.actions { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
+.actions { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; }
 .actions button {
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
   height: 54px; padding: 0 2px; border-radius: 16px;
@@ -249,6 +249,72 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
 #mission-start::before { content: '🎛️'; font-size: 16px; line-height: 1.1; }
 #mission-start:disabled { opacity: .6; }
 #mission-start[hidden] { display: flex !important; visibility: hidden; }
+
+/* 부수러 가기 — 다섯 번째 행동 버튼 */
+#smash-enter {
+  background: linear-gradient(180deg, rgba(255, 146, 92, .3), rgba(168, 46, 30, .4));
+  border: 1px solid rgba(255, 152, 112, .55);
+  color: #ffdccb;
+  font-weight: 800;
+}
+#smash-enter .ico { filter: drop-shadow(0 0 6px rgba(255, 140, 90, .8)); }
+#smash-enter:active { filter: brightness(1.14); transform: scale(.96); }
+
+/* ------------------------------ 부수기 모드 HUD ------------------------------ */
+#app[data-mode=smash] .dock,
+#app[data-mode=smash] .joystick,
+#app[data-mode=smash] .tabs,
+#app[data-mode=smash] .hud-meta,
+#app[data-mode=smash] .scene-tip { display: none !important; }
+
+.smash-hud {
+  position: absolute; left: 12px; right: 12px; bottom: calc(env(safe-area-inset-bottom, 0px) + 10px);
+  z-index: 16; padding: 10px 12px 11px; border-radius: 22px;
+  display: flex; flex-direction: column; gap: 7px;
+}
+.smash-head { display: flex; align-items: center; gap: 6px; }
+.smash-tag {
+  display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 999px;
+  border: 1px solid rgba(255, 156, 116, .55); background: rgba(255, 130, 90, .2);
+  color: #ffd2bb; font-size: 9.5px; font-weight: 800; letter-spacing: -.01em; white-space: nowrap;
+}
+#smash-title {
+  flex: 1; min-width: 0; font-size: 12.5px; font-weight: 780; letter-spacing: -.02em; color: #f7fbff;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.smash-state { font-size: 10.5px; font-weight: 750; color: #ffd9c0; white-space: nowrap; }
+.smash-meter { position: relative; display: block; height: 11px; border-radius: 999px; background: rgba(255, 255, 255, .1); overflow: hidden; }
+.smash-meter > i {
+  display: block; height: 100%; width: 0; border-radius: 999px;
+  background: linear-gradient(90deg, #ffc07a, #ff7a52 58%, #ff4d6d);
+  box-shadow: 0 0 12px rgba(255, 120, 80, .5);
+  transition: width .18s ease;
+}
+.smash-meter > b {
+  position: absolute; right: 8px; top: 50%; transform: translateY(-50%);
+  font-size: 8.5px; font-weight: 900; color: #fff3e8; font-variant-numeric: tabular-nums;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, .7);
+}
+.smash-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.smash-actions button {
+  height: 40px; border-radius: 14px; font-size: 12px; font-weight: 800; letter-spacing: -.02em;
+  border: 1px solid rgba(255, 255, 255, .16); background: rgba(255, 255, 255, .07); color: #f2f7f8;
+}
+.smash-actions button:active { transform: scale(.97); }
+#smash-refill { border-color: rgba(255, 174, 116, .62); background: rgba(255, 150, 90, .22); color: #ffe2cd; }
+#smash-exit { color: #e4edf0; }
+.smash-hud.complete .smash-state { color: #ffe9a3; }
+.smash-hud.complete .smash-meter > i { background: linear-gradient(90deg, #ffe08a, #ff8a5c); }
+
+/* 실패 결과 화면의 부수러 가기 */
+.mission-smash {
+  display: block; width: 100%; height: 42px; margin: 6px 0 2px; border-radius: 14px;
+  border: 1px solid rgba(255, 152, 112, .6);
+  background: linear-gradient(180deg, rgba(255, 146, 92, .3), rgba(168, 46, 30, .38));
+  color: #ffdccb; font-size: 13px; font-weight: 800;
+}
+.mission-smash:active { filter: brightness(1.12); }
+.charge-smash { border-color: rgba(255, 140, 100, .6); background: rgba(255, 120, 80, .22); color: #ffdccb; }
 
 /* ------------------------------ 미션 시트 ------------------------------ */
 .scrim {
@@ -600,6 +666,7 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
 @media (min-width: 560px) {
   .hud { left: 50%; transform: translateX(-50%); width: min(560px, 100vw); }
   .dock { left: 50%; transform: translateX(-50%); width: min(560px, calc(100vw - 24px)); }
+  .smash-hud { left: 50%; transform: translateX(-50%); width: min(560px, calc(100vw - 24px)); }
   .joystick { left: calc(50% - 264px); }
   .scene-tip { left: 50%; right: auto; transform: translateX(-50%); }
   .toast { top: calc(env(safe-area-inset-top, 0px) + 128px); }

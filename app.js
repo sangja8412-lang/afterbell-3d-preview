@@ -1,6 +1,6 @@
-import { chargingUpdate, roomUpdate } from './api.js?v=20261130i';
-import { configureMission, hideChargeGame, showChargeGame, updateMissionSpots } from './missions.js?v=20261130i';
-import { playAction, resetWalker, setChargingSpots, startCharging } from './walk.js?v=20261130i';
+import { chargingUpdate, roomUpdate } from './api.js?v=20261201a';
+import { configureMission, hideChargeGame, showChargeGame, updateMissionSpots } from './missions.js?v=20261201a';
+import { playAction, enterSmash, exitSmash, refillSmash, resetWalker, setChargingSpots, startCharging } from './walk.js?v=20261201a';
 
 const rooms = {
   IREN: {
@@ -214,6 +214,33 @@ scrim.onclick = () => {
   if (close) close.click();
 };
 scrim.hidden = panel.hidden;
+
+/* ------------------------------- 부수기 모드 ------------------------------- */
+
+document.querySelector('#smash-enter').onclick = () => enterSmash();
+document.querySelector('#smash-exit').onclick = () => exitSmash();
+document.querySelector('#smash-refill').onclick = () => refillSmash();
+
+document.addEventListener('afterbell:smash', event => {
+  const detail = event.detail ?? {};
+  const theme = rooms[room] ?? rooms.IREN;
+  document.querySelector('main').dataset.mode = detail.active ? 'smash' : 'room';
+  document.querySelector('#title').textContent = detail.active ? detail.title : theme.title;
+  document.querySelector('#place').textContent = detail.active ? '파쇄장' : '메인';
+  document.title = (detail.active ? detail.title : theme.title) + ' · 장마감 대기실';
+  if (!detail.active) {
+    const startBtn = document.querySelector('#mission-start');
+    if (startBtn) {
+      startBtn.hidden = false;
+      startBtn.disabled = false;
+    }
+  }
+  if (detail.message) showStatus(detail.message);
+});
+
+document.addEventListener('afterbell:toast', event => {
+  if (event.detail?.message) showReaction(event.detail.message);
+});
 const requested = new URLSearchParams(location.search).get('room');
 switchRoom(Object.hasOwn(rooms, requested) ? requested : 'IREN');
 setInterval(() => { if (!document.hidden) updateRoom(); }, 4000);
