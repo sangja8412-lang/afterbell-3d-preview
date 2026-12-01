@@ -19,8 +19,11 @@ export function createCapybara(THREE) {
     sole: skin(0x3b2818, 0.9),
     eye: skin(0x1b1310, 0.28),
     nose: skin(0x54382a, 0.72),
-    cup: skin(0xf7f0e4, 0.55),
-    cupBand: skin(0xd8c3a4, 0.7),
+    mug: skin(0xfbf1e2, 0.3),
+    mugShade: skin(0xe8dcc6, 0.45),
+    mugBand: skin(0xbf5f33, 0.6),
+    coffee: new THREE.MeshStandardMaterial({ color: 0x5a3316, roughness: 0.3, metalness: 0.04 }),
+    crema: new THREE.MeshStandardMaterial({ color: 0xb07c46, roughness: 0.5, metalness: 0.02 }),
   };
 
   const root = new THREE.Group();
@@ -175,17 +178,105 @@ export function createCapybara(THREE) {
   hammer.visible = false;
   arms[1].shoulder.add(hammer);
 
-  // 오른손에 쥐는 커피 컵
+  // 오른손에 쥐는 커피 머그컵 — 손잡이·갈색 커피면·올라가는 김까지.
+  // 팔 회전에 휘둘리지 않도록 몸통(torso)에 매달고, 매 프레임 손(앞발) 위치와 입 앞 위치를
+  // 오가도록 직접 배치한다. 그래야 컵이 배 앞에 어정쩡하게 남지 않는다.
+  const CUP_R = 0.095;
+  const CUP_H = 0.185;
   const cup = new THREE.Group();
-  const cupBody = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.042, 0.11, 12), mats.cup);
-  const cupBand = new THREE.Mesh(new THREE.CylinderGeometry(0.054, 0.05, 0.035, 12), mats.cupBand);
-  cupBand.position.y = 0.01;
-  const lid = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.016, 12), mats.cup);
-  lid.position.y = 0.062;
-  cup.add(cupBody, cupBand, lid);
-  cup.position.set(0, -0.3, 0.07);
+  const mugBody = new THREE.Mesh(new THREE.CylinderGeometry(CUP_R, CUP_R * 0.86, CUP_H, 24), mats.mug);
+  const mugFoot = new THREE.Mesh(new THREE.CylinderGeometry(CUP_R * 0.84, CUP_R * 0.84, 0.012, 24), mats.mugShade);
+  mugFoot.position.y = -CUP_H / 2 + 0.004;
+  // 갈색 커피면 — 위에서 내려다보면 진한 커피와 크레마가 보인다.
+  const coffee = new THREE.Mesh(new THREE.CircleGeometry(CUP_R * 0.9, 26), mats.coffee);
+  coffee.rotation.x = -Math.PI / 2;
+  coffee.position.y = CUP_H / 2 + 0.002;
+  const crema = new THREE.Mesh(new THREE.RingGeometry(CUP_R * 0.52, CUP_R * 0.9, 26), mats.crema);
+  crema.rotation.x = -Math.PI / 2;
+  crema.position.y = CUP_H / 2 + 0.0025;
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(CUP_R * 0.99, 0.0065, 8, 26), mats.mug);
+  rim.rotation.x = Math.PI / 2;
+  rim.position.y = CUP_H / 2 + 0.002;
+  // 손잡이 — 손(앞발) 쪽(+x)으로 뻗는다.
+  const handle = new THREE.Mesh(new THREE.TorusGeometry(0.052, 0.014, 10, 20, Math.PI * 1.55), mats.mug);
+  handle.position.set(CUP_R * 0.94, 0.0, 0);
+  handle.rotation.z = -Math.PI * 0.27;
+  handle.scale.set(0.85, 1, 1);
+  const sleeve = new THREE.Mesh(new THREE.CylinderGeometry(CUP_R * 1.02, CUP_R * 0.98, 0.055, 24), mats.mugBand);
+  sleeve.position.y = -0.006;
+  cup.add(mugBody, mugFoot, coffee, crema, rim, handle, sleeve);
+
+  // 김 — 위로 피어오르며 사라지는 작은 스프라이트 7개.
+  const steamGroup = new THREE.Group();
+  const steamTexture = (() => {
+    const el = document.createElement('canvas');
+    el.width = 64;
+    el.height = 64;
+    const ctx = el.getContext('2d');
+    const grad = ctx.createRadialGradient(32, 32, 2, 32, 32, 31);
+    grad.addColorStop(0, 'rgba(255,252,246,0.95)');
+    grad.addColorStop(0.45, 'rgba(255,248,238,0.45)');
+    grad.addColorStop(1, 'rgba(255,246,232,0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 64, 64);
+    const texture = new THREE.CanvasTexture(el);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    return texture;
+  })();
+  const steam = [];
+  for (let i = 0; i < 7; i += 1) {
+    const sprite = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: steamTexture,
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+      toneMapped: false,
+    }));
+    sprite.userData.seed = i / 7 + Math.random() * 0.04;
+    sprite.position.y = CUP_H / 2;
+    steamGroup.add(sprite);
+    steam.push(sprite);
+  }
+  steamGroup.position.y = CUP_H / 2 - 0.01;
+  cup.add(steamGroup);
+
   cup.visible = false;
-  arms[1].shoulder.add(cup);
+  torso.add(cup);
+
+  // 커피 마시기 타임라인 — 컵을 들어 입 앞에 대고 두 번 홀짝 마신 뒤 내린다.
+  const smooth = value => {
+    const t = clamp(value, 0, 1);
+    return t * t * (3 - 2 * t);
+  };
+  function track(t, keys) {
+    if (t <= keys[0][0]) return keys[0][1];
+    for (let i = 1; i < keys.length; i += 1) {
+      if (t <= keys[i][0]) {
+        const [t0, v0] = keys[i - 1];
+        const [t1, v1] = keys[i];
+        return v0 + (v1 - v0) * smooth((t - t0) / Math.max(0.0001, t1 - t0));
+      }
+    }
+    return keys[keys.length - 1][1];
+  }
+  const DRINK = {
+    cup: [[0, 0], [0.24, 0.45], [0.64, 1], [1.92, 1], [2.46, 0], [2.8, 0]],
+    tilt: [[0, 0], [0.5, 0.06], [0.76, 0.3], [0.96, 0.16], [1.16, 0.04], [1.5, 0.34], [1.74, 0.14], [1.94, 0.03], [2.42, 0]],
+    roll: [[0, 0], [0.5, 0.03], [0.76, 0.28], [0.96, 0.15], [1.16, 0.03], [1.5, 0.32], [1.74, 0.13], [1.94, 0.03], [2.42, 0]],
+    headX: [[0, 0], [0.4, 0.16], [0.76, -0.34], [1.02, -0.06], [1.22, 0.1], [1.58, -0.36], [1.88, -0.04], [2.24, 0.05], [2.62, 0]],
+    headY: [[0, 0], [0.3, 0.16], [1.1, 0.2], [1.8, 0.18], [2.4, 0.05], [2.8, 0]],
+    headZ: [[0, 0], [0.72, 0.08], [1.3, 0.04], [1.84, 0.07], [2.4, 0]],
+    armRx: [[0, 0.08], [0.24, -1.5], [0.66, -2.2], [1.9, -2.2], [2.46, 0.08], [2.8, 0.08]],
+    armRz: [[0, -0.16], [0.24, -0.42], [0.66, -0.55], [1.9, -0.55], [2.46, -0.16], [2.8, -0.16]],
+    bodyX: [[0, 0], [0.66, -0.06], [1.3, -0.03], [1.62, -0.07], [2.2, 0]],
+    sip: [[0, 0], [0.62, 0], [0.74, 1], [0.94, 1], [1.06, 0], [1.42, 0], [1.54, 1], [1.7, 1], [1.82, 0], [2.8, 0]],
+  };
+  // 컵을 입 앞에 대는 자리(몸통 좌표) — 주둥이 바로 아래·옆.
+  const cupAtMouth = new THREE.Vector3(0.118, 0.622, 0.342);
+  const cupInHand = new THREE.Vector3();
+  const pawPoint = new THREE.Vector3();
+  const HAND_OFFSET = new THREE.Vector3(0.055, 0.06, 0.075);
+  const cupTilt = { value: 0 };
 
   // --- 접지 그림자 -------------------------------------------------------
   const shadow = new THREE.Mesh(
@@ -225,7 +316,7 @@ export function createCapybara(THREE) {
   const SWING_TIME = 0.42;
   const easeOut = v => 1 - Math.pow(1 - Math.min(1, Math.max(0, v)), 3);
 
-  function targetsFor(name, t, speed) {
+  function targetsFor(name, t, speed, actionTime = 0) {
     const out = { ...rest };
     if (name === 'swing') {
       const p = Math.min(1, swingHold / SWING_TIME);
@@ -277,17 +368,22 @@ export function createCapybara(THREE) {
       return out;
     }
     if (name === 'drink') {
-      out.armRx = -2.15;
-      out.armRz = 0.5;
-      out.headX = 0.16;
-      out.headZ = -0.05;
+      out.armRx = track(actionTime, DRINK.armRx);
+      out.armRz = track(actionTime, DRINK.armRz);
+      out.headX = track(actionTime, DRINK.headX);
+      out.headY = track(actionTime, DRINK.headY);
+      out.headZ = track(actionTime, DRINK.headZ);
+      out.bodyX = track(actionTime, DRINK.bodyX);
+      out.armLx = -0.08 + Math.sin(t * 2.2) * 0.05;
+      out.armLz = 0.22;
       return out;
     }
     if (name === 'offer') {
-      out.armRx = -1.15;
-      out.armRz = 0.35;
+      out.armRx = -1.5;
+      out.armRz = 0.12;
       out.armLx = -0.2;
-      out.headX = -0.05;
+      out.headX = -0.04;
+      out.bodyX = 0.04;
       return out;
     }
     if (name === 'gloves') {
@@ -319,10 +415,11 @@ export function createCapybara(THREE) {
   function update(dt, time, state) {
     const speed = state?.speed ?? 0;
     const name = state?.pose ?? 'idle';
+    const actionTime = state?.actionTime ?? 0;
     setPoseState(name);
     poseHold += dt;
     walkPhase += dt * (5.4 + Math.min(4, speed * 1.2));
-    const desired = targetsFor(name, time, speed);
+    const desired = targetsFor(name, time, speed, actionTime);
     // 망치를 든 동안에는 오른팔이 망치를 놓지 않도록 자세를 덮어쓴다.
     if (hammerOn && name !== 'swing' && name !== 'drink' && name !== 'offer') {
       const bob = name === 'walk' ? Math.sin(walkPhase) * 0.12 : Math.sin(time * 1.7) * 0.04;
@@ -337,6 +434,7 @@ export function createCapybara(THREE) {
     body.rotation.x = pose.bodyX * 0.5;
     torso.rotation.x = pose.bodyX * 0.45;
     head.rotation.x = pose.headX;
+    head.rotation.y = pose.headY;
     head.rotation.z = pose.headZ;
     legs[0].rotation.x = pose.legLx;
     legs[1].rotation.x = pose.legRx;
@@ -355,22 +453,50 @@ export function createCapybara(THREE) {
       cup.visible = wantCup;
     }
     if (wantCup) {
-      cup.position.set(0, name === 'drink' ? -0.24 : -0.3, name === 'drink' ? 0.02 : 0.12);
-      cup.rotation.x = name === 'drink' ? 0.5 : 0;
+      // 앞발 위치를 몸통 좌표로 환산해, 컵이 항상 손에 붙어 있게 한다.
+      arms[1].paw.updateWorldMatrix(true, false);
+      arms[1].paw.getWorldPosition(pawPoint);
+      torso.worldToLocal(pawPoint);
+      cupInHand.copy(pawPoint).add(HAND_OFFSET);
+      if (name === 'drink') {
+        const near = track(actionTime, DRINK.cup);
+        cup.position.lerpVectors(cupInHand, cupAtMouth, near);
+        cupTilt.value = track(actionTime, DRINK.tilt);
+        cup.rotation.set(-cupTilt.value, 0.12, track(actionTime, DRINK.roll));
+      } else {
+        cup.position.copy(cupInHand);
+        cupTilt.value = 0.16;
+        cup.rotation.set(-cupTilt.value, 0.12, 0.05 * cupTilt.value);
+      }
+      steamGroup.rotation.x = cupTilt.value;
+      for (const sprite of steam) {
+        const phase = (time * 0.52 + sprite.userData.seed) % 1;
+        sprite.position.y = 0.02 + phase * 0.28;
+        sprite.position.x = Math.sin(phase * 5.2 + sprite.userData.seed * 9) * 0.04 * phase;
+        sprite.position.z = Math.cos(phase * 4.4 + sprite.userData.seed * 7) * 0.022 * phase;
+        const size = 0.06 + phase * 0.13;
+        sprite.scale.set(size, size * 1.3, 1);
+        sprite.material.opacity = Math.sin(Math.PI * Math.min(1, phase * 1.12)) * 0.62;
+      }
     }
 
     // 목도리 끝자락이 걸음에 맞춰 살짝 흔들린다
     tail.rotation.x = Math.sin(time * (name === 'walk' ? 8 : 2.2)) * 0.1;
     scarf.rotation.z = Math.sin(time * 1.4) * 0.02;
-    // 눈 깜빡임
+    // 눈 깜빡임 · 커피를 마실 때는 눈을 지그시 감는다
     const blink = Math.sin(time * 0.7 + 1.3);
-    for (const eye of eyes) eye.scale.y = blink > 0.985 ? 0.2 : 1.05;
+    const sip = name === 'drink' ? track(actionTime, DRINK.sip) : 0;
+    const eyeOpen = blink > 0.985 ? 0.2 : 1.05;
+    const eyeY = eyeOpen * (1 - sip) + 0.22 * sip;
+    for (const eye of eyes) eye.scale.y = eyeY;
   }
 
   return {
     root,
     update,
+    parts: { torso, head, cup },
     setPose: setPoseState,
+    getPose: () => ({ ...pose, name: poseName }),
     setHammer(on) {
       hammerOn = Boolean(on);
       if (!hammerOn) swingHold = 0;

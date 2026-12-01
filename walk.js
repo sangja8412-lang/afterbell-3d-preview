@@ -1,12 +1,12 @@
 // 장마감 대기실 — 두 공간(부수는 방 · 쉬는 공간) 3D 엔진.
 // 화면 스와이프로 시점 회전, 조이스틱·바닥 탭으로 걷기, 망치 모드에서는 손 닿는 물건을 연달아 부순다.
 
-import * as THREE from './vendor/three.module.js?v=20261201b';
-import { createCapybara } from './character.js?v=20261201b';
-import { makeBreakRoom } from './breakroom.js?v=20261201b';
-import { makeRestRoom } from './restroom.js?v=20261201b';
-import { BREAK_THEMES } from './smash.js?v=20261201b';
-import { sfx } from './audio.js?v=20261201b';
+import * as THREE from './vendor/three.module.js?v=20261201c';
+import { createCapybara } from './character.js?v=20261201c';
+import { makeBreakRoom } from './breakroom.js?v=20261201c';
+import { makeRestRoom } from './restroom.js?v=20261201c';
+import { BREAK_THEMES } from './smash.js?v=20261201c';
+import { sfx } from './audio.js?v=20261201c';
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const damp = (current, target, rate, dt) => current + (target - current) * (1 - Math.exp(-rate * dt));
@@ -124,6 +124,30 @@ const cameraLook = new THREE.Vector3();
 let camPosition = new THREE.Vector3();
 let shake = 0;
 
+// 커피를 마시는 동안만 쓰는 카메라 큐 — 캐릭터 정면 대각선으로 부드럽게 돌아 마시는 표정을 보여 준다.
+const drinkCam = { blend: 0, yaw: 0, active: false };
+const DRINK_CAM = { yaw: 0.5, pitch: 0.14, distance: 2.9, lookY: 1.16 };
+const angleDelta = (from, to) => {
+  let d = (to - from) % (Math.PI * 2);
+  if (d > Math.PI) d -= Math.PI * 2;
+  if (d < -Math.PI) d += Math.PI * 2;
+  return d;
+};
+
+function updateDrinkCamera(dt, drinking) {
+  if (drinking && !drinkCam.active && !reducedMotion) {
+    drinkCam.active = true;
+    // 캐릭터가 바라보는 쪽(정면)에서 살짝 비스듬한 자리로 돌린다.
+    drinkCam.yaw = angleDelta(view.yaw, charYaw - Math.PI + DRINK_CAM.yaw);
+  }
+  const goal = drinking && !reducedMotion ? 1 : 0;
+  drinkCam.blend = damp(drinkCam.blend, goal, goal ? 3.6 : 2.2, dt);
+  if (!drinking && drinkCam.blend < 0.002) {
+    drinkCam.blend = 0;
+    drinkCam.active = false;
+  }
+}
+
 // 망치 모드 — 손에 망치를 들고 손 닿는 물건을 계속 부순다.
 const hammer = { on: false, cooldown: 0, swing: 0, pending: null, impacted: false };
 const SWING_TIME = 0.42;
@@ -133,7 +157,7 @@ const REACH = 1.55;
 const actions = {
   cool: { pose: 'cool', duration: 1700 },
   gloves: { pose: 'gloves', duration: 1500 },
-  drink: { pose: 'drink', duration: 1750 },
+  drink: { pose: 'drink', duration: 2800 },
   offer: { pose: 'offer', duration: 1300 },
   charge: { pose: 'charge', duration: 1650 },
 };
@@ -681,7 +705,7 @@ export function getSpace() {
 /* -------------------------------- 시뮬레이션 -------------------------------- */
 
 function simulate(dt) {
-  clock += dt;
+  if (!clockFrozen) clock += dt;
   if (doorLock > 0) doorLock = Math.max(0, doorLock - dt);
 
   const stickHeld = joystick.mag > 0.12;
@@ -701,6 +725,11 @@ function simulate(dt) {
       speed = damp(speed, 0, 12, dt);
       if (speed < 0.05) speed = 0;
     }
+  }
+
+  if (activeAction && (stickHeld || Math.hypot(target.x - player.x, target.z - player.z) > 0.06)) {
+    // 걷기 시작하면 하던 몸짓은 바로 끝난다(컵을 입에 댄 채 걷지 않도록).
+    activeAction = undefined;
   }
 
   if (activeAction) {
@@ -727,14 +756,17 @@ function simulate(dt) {
     if (room.breakables) shake = Math.max(shake, room.breakables.shake() * 0.5);
   }
 
-  // 캐릭터 자세
+  // 캐릭터 자세 — 커피를 마시는 동안에는 얼굴이 보이도록 카메라가 정면 대각선으로 돈다.
   capybara.root.position.set(player.x, 0, player.z);
   capybara.root.rotation.y = charYaw;
   let pose = 'idle';
   if (activeAction) pose = actions[activeAction.type].pose;
   else if (hammer.on && hammer.swing > 0) pose = 'swing';
   else if (speed > 0.35) pose = 'walk';
-  capybara.update(dt, clock, { pose, speed });
+  const actionTime = activeAction ? (clock * 1000 - activeAction.started) / 1000 : 0;
+  capybara.update(dt, clock, { pose, speed, actionTime });
+
+  updateDrinkCamera(dt, pose === 'drink');
 
   lamp.position.set(player.x, 2.2, player.z);
 }
@@ -743,6 +775,7 @@ function simulate(dt) {
 
 let previous = 0;
 let frameCount = 0;
+let clockFrozen = false;
 
 function frame(nowMs) {
   frameCount += 1;
@@ -753,14 +786,18 @@ function frame(nowMs) {
 
   simulate(dt);
 
-  // 카메라
-  const lookHeight = 1.0;
+  // 카메라 — 커피를 마시는 동안에는 정면 대각선으로 가까이
+  const camBlend = drinkCam.blend;
+  const lookHeight = 1.0 + (DRINK_CAM.lookY - 1.0) * camBlend;
+  const camYaw = view.yaw + drinkCam.yaw * camBlend;
+  const camPitch = view.pitch + (DRINK_CAM.pitch - view.pitch) * camBlend;
+  const camDistance = view.distance + (DRINK_CAM.distance - view.distance) * camBlend;
   cameraLook.set(player.x, lookHeight, player.z);
-  const horizontal = Math.cos(view.pitch) * view.distance;
+  const horizontal = Math.cos(camPitch) * camDistance;
   desired.set(
-    player.x - Math.sin(view.yaw) * horizontal,
-    lookHeight + Math.sin(view.pitch) * view.distance + 0.55,
-    player.z - Math.cos(view.yaw) * horizontal,
+    player.x - Math.sin(camYaw) * horizontal,
+    lookHeight + Math.sin(camPitch) * camDistance + 0.55,
+    player.z - Math.cos(camYaw) * horizontal,
   );
   const scale = cameraCollide(cameraLook, desired);
   desired.lerpVectors(cameraLook, desired, scale);
@@ -856,4 +893,16 @@ window.__afterbellDebug = {
     for (let t = 0; t < seconds; t += step) simulate(step);
   },
   camera: () => camera.position.toArray(),
+  drink: () => playAction('drink'),
+  actionTime: () => (activeAction ? (clock * 1000 - activeAction.started) / 1000 : 0),
+  character: () => capybara,
+  getPose: () => ({ ...capybara.getPose(), speed }),
+  drinkCam,
+  // 검증용 — 시계를 멈춰 놓고 마시는 순간을 정확히 잡는다.
+  freezeClock: on => {
+    clockFrozen = Boolean(on);
+  },
+  setActionTime: seconds => {
+    if (activeAction) activeAction.started = clock * 1000 - seconds * 1000;
+  },
 };
