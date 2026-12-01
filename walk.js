@@ -595,6 +595,7 @@ function updateHammer(dt) {
     return;
   }
   if (!hammer.on || !room?.breakables) return;
+  if (activeAction) return; // 커피 마시기 같은 몸짓을 하는 동안에는 자동 휘두르기를 멈춘다
   if (hammer.cooldown > 0) return;
   const near = room.breakables.nearest(player.x, player.z, REACH);
   if (near) beginSwing(near.prop);
