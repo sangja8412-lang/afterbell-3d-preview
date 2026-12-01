@@ -178,6 +178,44 @@ export function createCapybara(THREE) {
   hammer.visible = false;
   arms[1].shoulder.add(hammer);
 
+  // 오른손에 쥐는 장난감 블라스터 — 원거리 도구
+  const blaster = new THREE.Group();
+  const blasterShell = new THREE.MeshStandardMaterial({ color: 0xff9a3c, roughness: 0.42, metalness: 0.25 });
+  const blasterDark = new THREE.MeshStandardMaterial({ color: 0x2b3038, roughness: 0.6, metalness: 0.4 });
+  const blasterGlow = new THREE.MeshBasicMaterial({ color: 0xa8ffcf, toneMapped: false });
+  const blasterBody = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.3, 0.11), blasterShell);
+  blasterBody.position.y = -0.02;
+  const blasterBarrel = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.038, 0.22, 12), blasterDark);
+  blasterBarrel.position.y = -0.25;
+  const blasterMuzzle = new THREE.Mesh(new THREE.TorusGeometry(0.04, 0.012, 8, 14), blasterGlow);
+  blasterMuzzle.rotation.x = Math.PI / 2;
+  blasterMuzzle.position.y = -0.36;
+  const blasterGrip = new THREE.Mesh(new THREE.BoxGeometry(0.062, 0.14, 0.075), blasterDark);
+  blasterGrip.position.set(0, -0.04, 0.09);
+  const blasterFin = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.12, 0.03), blasterGlow);
+  blasterFin.position.set(0, 0.08, -0.07);
+  blaster.add(blasterBody, blasterBarrel, blasterMuzzle, blasterGrip, blasterFin);
+  blaster.position.set(0.02, -0.26, 0.08);
+  blaster.rotation.x = -0.15;
+  blaster.scale.setScalar(1.2);
+  blaster.visible = false;
+  arms[1].shoulder.add(blaster);
+
+  // 왼손에 쥐는 물풍선
+  const balloonGear = new THREE.Group();
+  const balloonMat = new THREE.MeshPhysicalMaterial({
+    color: 0x74c4ff, roughness: 0.12, metalness: 0.1, transparent: true, opacity: 0.78,
+    clearcoat: 1, clearcoatRoughness: 0.08, envMapIntensity: 1.6,
+  });
+  const balloonBall = new THREE.Mesh(new THREE.SphereGeometry(0.115, 16, 12), balloonMat);
+  balloonBall.scale.set(1, 1.12, 1);
+  const balloonKnot = new THREE.Mesh(new THREE.ConeGeometry(0.045, 0.08, 8), balloonMat);
+  balloonKnot.position.y = -0.14;
+  balloonGear.add(balloonBall, balloonKnot);
+  balloonGear.position.set(0, -0.28, 0.02);
+  balloonGear.visible = false;
+  arms[0].shoulder.add(balloonGear);
+
   // 오른손에 쥐는 커피 머그컵 — 손잡이·갈색 커피면·올라가는 김까지.
   // 팔 회전에 휘둘리지 않도록 몸통(torso)에 매달고, 매 프레임 손(앞발) 위치와 입 앞 위치를
   // 오가도록 직접 배치한다. 그래야 컵이 배 앞에 어정쩡하게 남지 않는다.
@@ -295,7 +333,7 @@ export function createCapybara(THREE) {
   });
 
   const rest = {
-    bodyY: 0, bodyX: 0, headX: 0, headY: 0, headZ: 0,
+    bodyY: 0, bodyX: 0, headX: 0, headY: 0, headZ: 0, twist: 0,
     armLx: 0.08, armLz: 0.16, armRx: 0.08, armRz: -0.16,
     legLx: 0, legRx: 0,
   };
@@ -304,7 +342,8 @@ export function createCapybara(THREE) {
   let walkPhase = 0;
   let poseName = 'idle';
   let poseHold = 0;
-  let hammerOn = false;
+  let gear = 'none';
+  let balloonHeld = true;
   let swingHold = 0;
 
   function setPoseState(next) {
@@ -367,6 +406,67 @@ export function createCapybara(THREE) {
       out.headZ = Math.sin(t * 5) * 0.08;
       return out;
     }
+    if (name === 'windup') {
+      const wobble = Math.sin(t * 6) * 0.05;
+      out.armRx = -2.5 + wobble;
+      out.armRz = -0.18;
+      out.armLx = -1.05;
+      out.armLz = 0.42;
+      out.bodyX = -0.18;
+      out.headX = -0.14;
+      out.twist = 0.1;
+      out.legLx = -0.1;
+      out.legRx = 0.12;
+      return out;
+    }
+    if (name === 'punchL' || name === 'punchR') {
+      const p = Math.min(1, swingHold / 0.24);
+      const jab = p < 0.42 ? easeOut(p / 0.42) : 1 - easeOut((p - 0.42) / 0.58);
+      const left = name === 'punchL';
+      if (left) {
+        out.armLx = -0.2 - 1.75 * jab;
+        out.armLz = 0.18 - 0.04 * jab;
+        out.armRx = -0.5 + 0.12 * jab;
+        out.armRz = -0.34;
+      } else {
+        out.armRx = -0.2 - 1.75 * jab;
+        out.armRz = -0.18 + 0.04 * jab;
+        out.armLx = -0.5 + 0.12 * jab;
+        out.armLz = 0.34;
+      }
+      out.twist = (left ? 1 : -1) * 0.13 * jab;
+      out.bodyX = 0.1 * jab;
+      out.headX = 0.05;
+      out.legLx = left ? -0.1 : 0.1;
+      out.legRx = -out.legLx;
+      return out;
+    }
+    if (name === 'shoot') {
+      const p = Math.min(1, swingHold / 0.3);
+      const kick = Math.sin(Math.PI * Math.min(1, p * 1.5)) * 0.32;
+      out.armRx = -1.44;
+      out.armRz = -0.12;
+      out.armLx = -1.0;
+      out.armLz = 0.3;
+      out.bodyX = 0.05 - kick * 0.16;
+      out.headX = 0.02;
+      out.twist = -0.1;
+      return out;
+    }
+    if (name === 'throw') {
+      const p = Math.min(1, swingHold / 0.44);
+      const arm = p < 0.45 ? -0.3 - 1.8 * easeOut(p / 0.45) : -2.1 + 3.0 * easeOut((p - 0.45) / 0.55);
+      out.armLx = arm;
+      out.armLz = 0.16;
+      out.armRx = -0.3 + (p > 0.5 ? 0.2 : 0);
+      out.armRz = -0.3;
+      out.bodyX = p < 0.45 ? -0.16 : 0.16;
+      out.headX = -0.04;
+      out.twist = p < 0.45 ? 0.2 : -0.22;
+      out.legLx = p < 0.45 ? 0.1 : -0.12;
+      out.legRx = -out.legLx;
+      return out;
+    }
     if (name === 'drink') {
       out.armRx = track(actionTime, DRINK.armRx);
       out.armRz = track(actionTime, DRINK.armRz);
@@ -420,11 +520,21 @@ export function createCapybara(THREE) {
     poseHold += dt;
     walkPhase += dt * (5.4 + Math.min(4, speed * 1.2));
     const desired = targetsFor(name, time, speed, actionTime);
-    // 망치를 든 동안에는 오른팔이 망치를 놓지 않도록 자세를 덮어쓴다.
-    if (hammerOn && name !== 'swing' && name !== 'drink' && name !== 'offer') {
+    // 들고 있는 도구에 따라 오른팔(혹은 왼팔) 자세를 덮어쓴다.
+    const carry = gear === 'hammer' ? [-0.52, -0.46]
+      : gear === 'blaster' ? [-0.78, -0.3]
+      : gear === 'balloon' ? [-0.95, -0.34] : null;
+    if (carry && name !== 'swing' && name !== 'drink' && name !== 'offer'
+      && name !== 'punchL' && name !== 'punchR' && name !== 'shoot'
+      && name !== 'throw' && name !== 'windup') {
       const bob = name === 'walk' ? Math.sin(walkPhase) * 0.12 : Math.sin(time * 1.7) * 0.04;
-      desired.armRx = -0.52 + bob;
-      desired.armRz = -0.46;
+      if (gear === 'balloon') {
+        desired.armLx = carry[0] + bob;
+        desired.armLz = -carry[1];
+      } else {
+        desired.armRx = carry[0] + bob;
+        desired.armRz = carry[1];
+      }
     }
     const rate = name === 'idle' ? 6 : 12;
     for (const key of Object.keys(rest)) {
@@ -438,14 +548,17 @@ export function createCapybara(THREE) {
     head.rotation.z = pose.headZ;
     legs[0].rotation.x = pose.legLx;
     legs[1].rotation.x = pose.legRx;
+    torso.rotation.y = pose.twist;
     arms[0].shoulder.rotation.x = pose.armLx;
     arms[0].shoulder.rotation.z = pose.armLz;
     arms[1].shoulder.rotation.x = pose.armRx;
     arms[1].shoulder.rotation.z = pose.armRz;
 
-    const hammerVisible = hammerOn && name !== 'drink' && name !== 'offer';
+    const hammerVisible = gear === 'hammer' && name !== 'drink' && name !== 'offer';
     if (hammer.visible !== hammerVisible) hammer.visible = hammerVisible;
-    if (name === 'swing') swingHold += dt;
+    blaster.visible = gear === 'blaster' && name !== 'drink' && name !== 'offer';
+    balloonGear.visible = gear === 'balloon' && balloonHeld && name !== 'drink' && name !== 'offer';
+    if (name === 'swing' || name === 'punchL' || name === 'punchR' || name === 'shoot' || name === 'throw') swingHold += dt;
 
     const wantCup = name === 'drink' || name === 'offer';
     if (wantCup !== cupVisible) {
@@ -497,14 +610,29 @@ export function createCapybara(THREE) {
     parts: { torso, head, cup },
     setPose: setPoseState,
     getPose: () => ({ ...pose, name: poseName }),
-    setHammer(on) {
-      hammerOn = Boolean(on);
-      if (!hammerOn) swingHold = 0;
-      hammer.visible = hammerOn;
+    setGear(next) {
+      gear = next ?? 'none';
+      if (gear !== 'hammer') swingHold = 0;
+      hammer.visible = gear === 'hammer';
+      blaster.visible = gear === 'blaster';
+      balloonGear.visible = gear === 'balloon' && balloonHeld;
     },
-    swing() {
+    setHammer(on) {
+      this.setGear(on ? 'hammer' : 'none');
+    },
+    setBalloonHeld(held) {
+      balloonHeld = Boolean(held);
+      balloonGear.visible = gear === 'balloon' && balloonHeld;
+    },
+    pawWorld(side = 1, out = new THREE.Vector3()) {
+      const arm = arms[side] ?? arms[1];
+      arm.paw.updateWorldMatrix(true, false);
+      arm.paw.getWorldPosition(out);
+      return out;
+    },
+    swing(nextPose = 'swing') {
       swingHold = 0;
-      poseName = 'swing';
+      poseName = nextPose;
       poseHold = 0;
     },
   };

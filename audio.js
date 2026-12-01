@@ -304,6 +304,51 @@ export const sfx = {
   whoosh() {
     noise({ dur: 0.2, gain: 0.055, from: 420, to: 2200, type: 'bandpass', q: 0.8 });
   },
+  /* ---------------------- 도구 4종 · 부위별 타격음 ---------------------- */
+  // 주먹 — 짧고 둔탁한 퍽
+  punch() {
+    tone({ freq: 148, to: 70, type: 'sine', dur: 0.11, gain: 0.16 });
+    noise({ dur: 0.08, gain: 0.07, from: 1500, to: 420, type: 'lowpass' });
+  },
+  // 헤드라이트 렌즈 · 얇은 유리 톡
+  glassTap() {
+    tone({ freq: 2400, to: 1700, type: 'sine', dur: 0.07, gain: 0.05 });
+    noise({ dur: 0.06, gain: 0.05, from: 7400, to: 3200, type: 'highpass' });
+  },
+  // 문 경첩이 삐걱
+  creak() {
+    tone({ freq: 320, to: 210, type: 'sawtooth', dur: 0.42, gain: 0.05, glide: 'lin', lowpass: 1400 });
+    tone({ freq: 470, to: 300, type: 'triangle', dur: 0.36, gain: 0.03, delay: 0.05 });
+  },
+  // 장난감 블라스터 발사 · 명중
+  blaster() {
+    tone({ freq: 1500, to: 420, type: 'square', dur: 0.09, gain: 0.075 });
+    tone({ freq: 2600, to: 900, type: 'sawtooth', dur: 0.06, gain: 0.035, delay: 0.01 });
+    noise({ dur: 0.08, gain: 0.04, from: 6000, to: 1800, type: 'highpass' });
+  },
+  blasterHit() {
+    tone({ freq: 900, to: 380, type: 'square', dur: 0.07, gain: 0.06 });
+    noise({ dur: 0.12, gain: 0.07, from: 3400, to: 900, type: 'bandpass', q: 1.4 });
+    tone({ freq: 2100, to: 1500, type: 'sine', dur: 0.1, gain: 0.03, delay: 0.03 });
+  },
+  // 물풍선 — 던질 때 바람, 터질 때 물소리
+  throwBalloon() {
+    noise({ dur: 0.26, gain: 0.05, from: 300, to: 1800, type: 'bandpass', q: 0.7 });
+  },
+  splash() {
+    noise({ dur: 0.3, gain: 0.12, from: 2600, to: 380, type: 'bandpass', q: 0.6 });
+    noise({ dur: 0.16, gain: 0.07, from: 5200, to: 1600, type: 'highpass', delay: 0.02 });
+    tone({ freq: 720, to: 240, type: 'sine', dur: 0.2, gain: 0.05, delay: 0.01 });
+  },
+  // 최종 붕괴 — 낮게 깔리는 굉음
+  collapse() {
+    tone({ freq: 96, to: 38, type: 'sine', dur: 1.1, gain: 0.22 });
+    tone({ freq: 62, to: 32, type: 'sawtooth', dur: 0.9, gain: 0.09, lowpass: 260 });
+    noise({ dur: 1.2, gain: 0.12, from: 2200, to: 120, type: 'lowpass' });
+    for (let i = 0; i < 6; i += 1) {
+      noise({ dur: 0.16, gain: 0.05, from: 2800 - i * 220, to: 420, type: 'bandpass', delay: 0.1 + i * 0.11 });
+    }
+  },
 };
 
 // 충전 중 전기 웅웅거림 — 시작/정지 핸들을 돌려준다.

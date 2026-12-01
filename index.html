@@ -7,7 +7,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>장마감 대기실 · 부수는 방 3D</title>
-<link rel="stylesheet" href="./style.css?v=20261201c">
+<link rel="stylesheet" href="./style.css?v=20261202a">
 </head>
 <body>
 <main id="app" data-theme="IREN" data-space="break" data-mode="room">
@@ -28,6 +28,7 @@
     <div class="hud-top-right">
       <span id="presence" class="glass presence" aria-live="polite">연결 중</span>
       <button id="share" class="glass icon-btn" type="button" aria-label="공간 링크 복사" title="공간 링크 복사"><span aria-hidden="true">↗</span></button>
+      <button id="shake-toggle" class="glass icon-btn shake-btn" type="button" aria-pressed="true" aria-label="화면 흔들림 켜기/끄기" title="화면 흔들림"><span aria-hidden="true">📳</span></button>
     </div>
   </header>
 
@@ -62,6 +63,13 @@
     </div>
     <div class="smash-meter"><i id="smash-fill"></i><b id="smash-percent">0%</b></div>
   </section>
+  <div id="tools" class="tools" role="group" aria-label="도구 선택">
+    <button type="button" data-tool="fist" aria-pressed="false"><span class="t-ico" aria-hidden="true">👊</span><span class="t-lbl">주먹</span></button>
+    <button type="button" data-tool="hammer" aria-pressed="true"><span class="t-ico" aria-hidden="true">🔨</span><span class="t-lbl">망치</span></button>
+    <button type="button" data-tool="blaster" aria-pressed="false"><span class="t-ico" aria-hidden="true">🔫</span><span class="t-lbl">블라스터</span></button>
+    <button type="button" data-tool="balloon" aria-pressed="false"><span class="t-ico" aria-hidden="true">💧</span><span class="t-lbl">물풍선</span></button>
+    <div class="charge" aria-hidden="true"><i id="charge-fill"></i></div>
+  </div>
   <div id="spaces" class="spaces" role="group" aria-label="공간 이동"></div>
   <div class="actions">
     <button id="hammer" type="button" aria-pressed="false"><span class="ico" aria-hidden="true">🔨</span><span class="lbl">망치 들기</span></button>
@@ -83,6 +91,6 @@
   const nativeError = console.error.bind(console);
   console.error = (...args) => { record('console.error', args.join(' ')); nativeError(...args); };
 </script>
-<script type="module" src="./app.js?v=20261201c"></script>
+<script type="module" src="./app.js?v=20261202a"></script>
 </body>
 </html>

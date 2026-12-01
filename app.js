@@ -1,18 +1,22 @@
-import { roomUpdate } from './api.js?v=20261201c';
+import { roomUpdate } from './api.js?v=20261202a';
 import {
   enterBreak,
   enterRest,
   getSpace,
+  getTool,
   isHammer,
   playAction,
   refillSmash,
   resetWalker,
-  setHammer,
   setMarket,
+  setShakeEnabled,
+  setTool,
+  shakeOn,
   swingHammer,
   toggleHammer,
-} from './walk.js?v=20261201c';
-import { BREAK_THEMES } from './smash.js?v=20261201c';
+} from './walk.js?v=20261202a';
+import { BREAK_THEMES } from './smash.js?v=20261202a';
+import { TOOLS } from './tools.js?v=20261202a';
 
 const presence = document.querySelector('#presence');
 const status = document.querySelector('#status');
@@ -30,6 +34,8 @@ const drinkButton = document.querySelector('#drink');
 const coffeeButton = document.querySelector('#coffee');
 const sighButton = document.querySelector('#sigh');
 const spaceBar = document.querySelector('#spaces');
+const toolBar = document.querySelector('#tools');
+const shakeButton = document.querySelector('#shake-toggle');
 
 const statusTimer = { id: 0 };
 let reactionTimer;
@@ -104,11 +110,18 @@ function applySpace(detail) {
 
 function syncHammerUi() {
   const on = isHammer();
+  const tool = getTool();
   hammerButton.setAttribute('aria-pressed', String(on));
   hammerButton.classList.toggle('active', on);
-  hammerIcon.textContent = on ? '🔨' : '🔨';
-  hammerLabel.textContent = on ? '내려놓기' : '망치 들기';
+  hammerIcon.textContent = TOOLS[tool]?.icon ?? '🔨';
+  hammerLabel.textContent = on ? '내려놓기' : '도구 들기';
   hammerButton.disabled = getSpace() !== 'break';
+  toolBar.hidden = getSpace() !== 'break';
+  for (const button of toolBar.querySelectorAll('[data-tool]')) {
+    button.setAttribute('aria-pressed', String(button.dataset.tool === tool));
+  }
+  app.dataset.tool = on ? tool : 'none';
+  shakeButton.setAttribute('aria-pressed', String(shakeOn()));
 }
 
 /* ------------------------------ 접속 · 커피 ------------------------------ */
@@ -148,6 +161,20 @@ for (const button of document.querySelectorAll('[data-room]')) {
 
 hammerButton.addEventListener('click', () => {
   toggleHammer();
+});
+
+for (const button of toolBar.querySelectorAll('[data-tool]')) {
+  button.addEventListener('click', () => {
+    setTool(button.dataset.tool);
+    showStatus(TOOLS[button.dataset.tool].icon + ' ' + TOOLS[button.dataset.tool].label + ' — ' + TOOLS[button.dataset.tool].hint);
+  });
+}
+
+shakeButton.addEventListener('click', () => {
+  const next = !shakeOn();
+  setShakeEnabled(next);
+  shakeButton.setAttribute('aria-pressed', String(next));
+  showStatus(next ? '📳 화면 흔들림을 켰어요.' : '📴 화면 흔들림을 껐어요(진동도 함께 꺼짐).');
 });
 
 // 망치를 든 채 화면 아래 망치 버튼을 길게 누르면 가까운 물건을 한 번 더 휘두른다.
@@ -195,6 +222,17 @@ document.addEventListener('afterbell:space', event => applySpace(event.detail ??
 document.addEventListener('afterbell:hammer', event => {
   syncHammerUi();
   if (event.detail?.message) showStatus(event.detail.message);
+});
+document.addEventListener('afterbell:tool', event => {
+  syncHammerUi();
+  if (event.detail?.hint) showStatus(TOOLS[event.detail.tool].icon + ' ' + event.detail.hint);
+});
+document.addEventListener('afterbell:wreck-stage', event => {
+  const stage = document.querySelector('#smash-stage');
+  if (!stage) return;
+  stage.hidden = false;
+  stage.textContent = '폐차 ' + event.detail.stage + '단계 · ' + event.detail.label;
+  app.dataset.carStage = String(event.detail.stage);
 });
 document.addEventListener('afterbell:toast', event => {
   if (event.detail?.message) showReaction(event.detail.message);

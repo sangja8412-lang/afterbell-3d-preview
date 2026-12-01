@@ -1,8 +1,8 @@
 // 부수기 시스템 — 방 안에 놓인 가구·장비를 캐릭터가 망치로 직접 부순다.
 // 부서진 상태는 이 화면의 3D 지오메트리에만 남는다(예약·커피·배지 저장은 건드리지 않는다).
 
-import { sfx } from './audio.js?v=20261201c';
-import { makeModelYKit } from './rooms.js?v=20261201c';
+import { sfx } from './audio.js?v=20261202a';
+import { buildWreck } from './tesla.js?v=20261202a';
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const rnd = (a, b) => a + Math.random() * (b - a);
@@ -26,8 +26,8 @@ export const BREAK_THEMES = {
     name: '테슬라 차고·쇼룸',
     short: 'TSLA · 차고',
     accent: '#ffba8c',
-    props: 'Model Y · 슈퍼차저 · 공구대 · 타이어 · 드럼통',
-    tip: '차체는 열두 번쯤 때려야 주저앉아요. 타이어와 박스는 툭툭 부서져요.',
+    props: '폐차 · 보닛 · 유리 · 문 · 범퍼 · 바퀴',
+    tip: '폐차는 부위마다 따로 망가져요. 창문부터? 문·범퍼부터? 순서에 따라 망가지는 모습이 달라요.',
   },
 };
 
@@ -250,12 +250,19 @@ function createSparks(THREE, parent) {
   return { burst, update, clear };
 }
 
+const MAX_DEBRIS = 110;
+
 function createDebrisField(THREE, parent) {
   const items = [];
 
   function fall(mesh, { velocity = [0, 1, 0], spin = [0, 0, 0], radius = 0.14 } = {}) {
     if (mesh.parent !== parent) parent.attach(mesh);
     mesh.castShadow = true;
+    // 연타해도 파편이 끝없이 쌓이지 않도록 상한을 두고 가장 오래된 것부터 치운다.
+    while (items.length >= MAX_DEBRIS) {
+      const old = items.shift();
+      old.mesh.parent?.remove(old.mesh);
+    }
     items.push({
       mesh,
       velocity: new THREE.Vector3(velocity[0], velocity[1], velocity[2]),
@@ -309,6 +316,7 @@ function createFx(THREE, parent) {
   return {
     sparks,
     debris,
+    parent,
     burst(point, normal, count, color, power) { sparks.burst(point, normal, count, color, power); },
     flash(point, power = 1) {
       flashLight.position.copy(point);
@@ -865,63 +873,6 @@ function buildWallScreen(THREE, M, opts = {}) {
   };
 }
 
-function buildCar(THREE, M, opts = {}) {
-  const kit = makeModelYKit(THREE);
-  const car = new THREE.Group();
-  const paint = new THREE.MeshPhysicalMaterial({
-    color: opts.color ?? 0x2f6f8f, metalness: 0.7, roughness: 0.32, clearcoat: 0.7,
-    clearcoatRoughness: 0.22, envMapIntensity: 1.4,
-  });
-  const trim = new THREE.MeshStandardMaterial({ color: 0x14171b, roughness: 0.75, metalness: 0.3 });
-  const chrome = M.steel;
-  const glass = new THREE.MeshPhysicalMaterial({ color: 0x18222c, roughness: 0.08, metalness: 0.6, transparent: true, opacity: 0.9, envMapIntensity: 1.8 });
-  const body = new THREE.Mesh(kit.body, paint);
-  body.castShadow = true;
-  body.receiveShadow = true;
-  car.add(body);
-  const cabin = new THREE.Mesh(kit.cabin, glass);
-  car.add(cabin);
-  for (const [wz, sx] of [[1.44, -1], [1.44, 1], [-1.44, -1], [-1.44, 1]]) {
-    const rubber = new THREE.Mesh(kit.tire, M.rubber);
-    rubber.rotation.z = Math.PI / 2;
-    rubber.position.set(sx * 0.86, 0.36, wz);
-    rubber.scale.set(1, wz === 1.44 ? 1 : 0.72, 1);
-    rubber.castShadow = true;
-    car.add(rubber);
-    const face = new THREE.Mesh(kit.rimFace, new THREE.MeshStandardMaterial({ color: 0x8f9aa1, roughness: 0.5, metalness: 0.8 }));
-    face.position.set(sx * 0.99, 0.36, wz);
-    face.rotation.y = (sx * Math.PI) / 2;
-    car.add(face);
-    const arch = new THREE.Mesh(kit.arch, trim);
-    arch.position.set(sx * 0.94, 0.36, wz);
-    arch.rotation.y = (sx * Math.PI) / 2;
-    car.add(arch);
-  }
-  for (const sx of [-1, 1]) meshBox(THREE, car, 0.06, 0.22, 2.42, trim, sx * 0.94, 0.36, 0, { cast: false });
-  const lampMat = new THREE.MeshBasicMaterial({ color: 0xe4f2ff, toneMapped: false });
-  for (const sx of [-1, 1]) {
-    const lamp = new THREE.Mesh(kit.headlamp, lampMat);
-    lamp.position.set(sx * 0.54, 0.84, 2.26);
-    lamp.rotation.y = sx * 0.24;
-    car.add(lamp);
-  }
-  meshBox(THREE, car, 1.7, 0.08, 0.05, new THREE.MeshBasicMaterial({ color: 0xff4433, toneMapped: false }), 0, 0.99, -2.38, { cast: false });
-  const bumper = meshBox(THREE, car, 1.74, 0.2, 0.26, trim, 0, 0.42, 2.32);
-  meshBox(THREE, car, 1.52, 0.05, 0.1, chrome, 0, 0.33, 2.2, { cast: false });
-  for (const sx of [-1, 1]) meshBox(THREE, car, 0.1, 0.08, 0.15, paint, sx * 1.02, 1.12, 1.04);
-  meshBox(THREE, car, 0.42, 0.03, 0.02, new THREE.MeshBasicMaterial({ color: 0xffd9a0, toneMapped: false }), 0, 0.62, 2.4, { cast: false });
-
-  return {
-    ...base('car', opts.label ?? 'Model Y', opts.threshold ?? 12, 'settle'),
-    group: car,
-    hitMeshes: [body, cabin, bumper],
-    dentables: [],
-    panels: [cabin],
-    parts: { bumper },
-    size: { w: 2.1, d: 4.9, h: 1.7 },
-  };
-}
-
 /* ------------------------------- 배치 목록 ------------------------------- */
 
 const LAYOUT = {
@@ -983,8 +934,8 @@ const LAYOUT = {
     { t: 'w-screen', x: -10.34, z: 15.2, r: Math.PI / 2, y: 2.5, label: '수율 현황판' },
   ],
   TSLA: [
-    { t: 'car', x: -5.0, z: 7.0, r: 0.18, color: 0x8f2f2f, label: 'Model Y · 레드' },
-    { t: 'car', x: 5.0, z: 7.2, r: -0.22, color: 0x2f6f8f, label: 'Model Y · 블루' },
+    { t: 'car', x: -6.6, z: 7.0, r: 0.3, color: 0x8f2f2f, label: 'Model Y · 레드' },
+    { t: 'car', x: 6.6, z: 7.2, r: -0.28, color: 0x2f6f8f, label: 'Model Y · 블루' },
     { t: 'charger', x: -9.1, z: 5.0, r: Math.PI / 2 },
     { t: 'charger', x: -9.1, z: 6.4, r: Math.PI / 2 },
     { t: 'charger', x: 9.1, z: 5.0, r: -Math.PI / 2 },
@@ -1000,7 +951,7 @@ const LAYOUT = {
     { t: 'crate', x: 8.8, z: 19.6, r: 0.1 },
     { t: 'shelf', x: 8.9, z: 16.9, r: -Math.PI / 2 },
     { t: 'cart', x: 2.7, z: 16.4, r: 0.4 },
-    { t: 'car', x: 0, z: 11.4, r: 0.62, color: 0xe8e3d8, label: 'Model Y · 화이트' },
+    { t: 'car', x: 0, z: 10.6, r: 0.08, color: 0xe8e3d8, label: 'Model Y · 폐차' },
     { t: 'crate', x: -4.4, z: 18.4, r: 0.2 },
     { t: 'w-screen', x: -10.34, z: 17.6, r: Math.PI / 2, y: 2.5, label: '쇼룸 스크린' },
   ],
@@ -1025,7 +976,6 @@ const BUILDERS = {
   shelf: buildShelf,
   cooler: buildCooler,
   'w-screen': buildWallScreen,
-  car: buildCar,
 };
 
 /* -------------------------------- 부수기 -------------------------------- */
@@ -1050,6 +1000,48 @@ export function createBreakables(THREE, market, options = {}) {
   const reduced = options.reducedMotion ?? false;
 
   for (const spec of LAYOUT[market] ?? LAYOUT.IREN) {
+    // 테슬라 폐차 — 부위별 5단계 손상을 가진 특수 물건.
+    if (spec.t === 'car') {
+      const wreck = buildWreck(THREE, { color: spec.color, fx, reduced, index: props.length });
+      const ruler = new THREE.Group();
+      ruler.position.set(spec.x, 0, spec.z);
+      ruler.rotation.y = spec.r ?? 0;
+      ruler.add(wreck.group);
+      group.add(ruler);
+      const box = new THREE.Box3().setFromObject(ruler);
+      const center = box.getCenter(new THREE.Vector3());
+      const size = new THREE.Vector3(wreck.size.w, wreck.size.h, wreck.size.d);
+      const entry = {
+        key: 'car:' + props.length,
+        type: 'car',
+        label: wreck.label,
+        kind: 'car',
+        threshold: 1,
+        group: ruler,
+        hitMeshes: wreck.hitMeshes,
+        center,
+        size,
+        wreck,
+        hits: () => wreck.hits(),
+        broken: () => wreck.collapsed(),
+        progress: () => (wreck.collapsed() ? 1 : wreck.damage()),
+        distanceTo(x, z) { return wreck.localDistance(x, z); },
+        targetFor(fromX, fromZ) { return wreck.nextTarget(fromX, fromZ); },
+        strikePoint(fromX, fromZ) {
+          const target = wreck.nextTarget(fromX, fromZ);
+          return target ? target.point : center.clone();
+        },
+        hit(point, normal, mesh, power = 1, tool = 'fist') {
+          return wreck.strike({ point, normal, mesh, power, tool });
+        },
+        update(dt) { wreck.update(dt); },
+        reset() { wreck.reset(); },
+        dispose() {},
+      };
+      for (const mesh of wreck.hitMeshes) meshToProp.set(mesh, entry);
+      props.push(entry);
+      continue;
+    }
     const builder = BUILDERS[spec.t];
     if (!builder) continue;
     const prop = builder(THREE, M, spec);
@@ -1101,6 +1093,12 @@ export function createBreakables(THREE, market, options = {}) {
       const size = clamp(Math.max(state.size?.x ?? 1, state.size?.z ?? 1) * 0.5, 0.22, 0.55);
       const texture = rules.crack ? crackTex[(state.hits + state.decals.length) % crackTex.length] : dentTex;
       state.decals.push(surfaceDecal(THREE, ruler, texture, local, localNormal, size));
+      while (state.decals.length > 16) {
+        const oldest = state.decals.shift();
+        oldest.parent?.remove(oldest);
+        oldest.geometry.dispose();
+        oldest.material.dispose();
+      }
     }
 
     function burst(point, normal, count, power = 1) {
@@ -1340,8 +1338,8 @@ export function createBreakables(THREE, market, options = {}) {
     props,
     colliders,
     stats,
-    strike(prop, point, normal, mesh) {
-      return prop.hit(point, normal, mesh);
+    strike(prop, point, normal, mesh, power = 1, tool = 'fist') {
+      return prop.hit(point, normal, mesh, power, tool);
     },
     pick(raycaster) {
       const hits = raycaster.intersectObjects(props.flatMap(prop => prop.hitMeshes), false);

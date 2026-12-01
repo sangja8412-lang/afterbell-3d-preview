@@ -1,12 +1,14 @@
 // 장마감 대기실 — 두 공간(부수는 방 · 쉬는 공간) 3D 엔진.
 // 화면 스와이프로 시점 회전, 조이스틱·바닥 탭으로 걷기, 망치 모드에서는 손 닿는 물건을 연달아 부순다.
 
-import * as THREE from './vendor/three.module.js?v=20261201c';
-import { createCapybara } from './character.js?v=20261201c';
-import { makeBreakRoom } from './breakroom.js?v=20261201c';
-import { makeRestRoom } from './restroom.js?v=20261201c';
-import { BREAK_THEMES } from './smash.js?v=20261201c';
-import { sfx } from './audio.js?v=20261201c';
+import * as THREE from './vendor/three.module.js?v=20261202a';
+import { createCapybara } from './character.js?v=20261202a';
+import { makeBreakRoom } from './breakroom.js?v=20261202a';
+import { makeRestRoom } from './restroom.js?v=20261202a';
+import { BREAK_THEMES } from './smash.js?v=20261202a';
+import { sfx } from './audio.js?v=20261202a';
+import { TOOLS } from './tools.js?v=20261202a';
+import { createProjectiles } from './tools.js?v=20261202a';
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const damp = (current, target, rate, dt) => current + (target - current) * (1 - Math.exp(-rate * dt));
@@ -21,6 +23,8 @@ const smashState = document.querySelector('#smash-state');
 const smashFill = document.querySelector('#smash-fill');
 const smashPercent = document.querySelector('#smash-percent');
 const smashHud = document.querySelector('#smash-hud');
+const appEl = document.querySelector('#app');
+const smashStage = document.querySelector('#smash-stage');
 
 const scene = new THREE.Scene();
 scene.fog = new THREE.FogExp2(0x0b161c, 0.0085);
@@ -148,11 +152,25 @@ function updateDrinkCamera(dt, drinking) {
   }
 }
 
-// 망치 모드 — 손에 망치를 들고 손 닿는 물건을 계속 부순다.
-const hammer = { on: false, cooldown: 0, swing: 0, pending: null, impacted: false };
-const SWING_TIME = 0.42;
-const IMPACT_AT = 0.17;
+// 도구 모드 — 손에 든 도구(주먹·망치·블라스터·물풍선)에 따라 조작·자세·타격음이 달라진다.
+const combat = {
+  tool: 'hammer',
+  on: false,
+  cooldown: 0,
+  swing: 0,
+  swingTime: 0.42,
+  impactAt: 0.17,
+  impactDone: true,
+  pending: null,
+  punchSide: 0,
+  charging: false,
+  charge: 0,
+  poseName: 'swing',
+};
 const REACH = 1.55;
+let shakeEnabled = !reducedMotion;
+const projectiles = renderer ? createProjectiles(THREE, scene) : null;
+const chargeFill = document.querySelector('#charge-fill');
 
 const actions = {
   cool: { pose: 'cool', duration: 1700 },
@@ -282,7 +300,7 @@ function enterSpace(next, announce = true) {
   camera.fov = fovFor(camera.aspect);
   camera.updateProjectionMatrix();
 
-  if (space === 'rest' && hammer.on) setHammer(false);
+  if (space !== 'break' && combat.on) setToolMode(false);
 
   placeLabel.textContent = space === 'rest' ? '쉬는 공간' : '부수는 방';
   hint.textContent = space === 'rest'
@@ -315,6 +333,7 @@ function snapCamera() {
   );
   camera.position.copy(camPosition);
   camera.lookAt(cameraLook);
+  camera.updateMatrixWorld(true);
 }
 
 /* ------------------------------ 포인터 입력 ------------------------------ */
@@ -354,13 +373,15 @@ function tapWorld(event) {
   if (room.breakables) {
     const hit = room.breakables.pick(raycaster);
     if (hit) {
-      if (hammer.on && hit.prop.distanceTo(player.x, player.z) < 2.6) {
-        beginSwing(hit.prop);
+      const spec = toolSpec();
+      const reach = spec.reach === Infinity ? 99 : spec.reach + 0.6;
+      if (combat.on && hit.prop.distanceTo(player.x, player.z) < reach) {
+        beginAttack({ prop: hit.prop, point: hit.point, normal: hit.normal, mesh: hit.mesh });
       } else {
         const spot = approachPoint(hit.prop);
         target.x = spot.x;
         target.z = spot.z;
-        if (hammer.on) faceTo(hit.prop.center.x, hit.prop.center.z);
+        if (combat.on && spec.kind === 'melee') faceTo(hit.prop.center.x, hit.prop.center.z);
       }
       return;
     }
@@ -373,11 +394,20 @@ function tapWorld(event) {
   target.z = clamp(point.z, b.minZ + 0.5, b.maxZ - 0.5);
 }
 
+let hold = null;
+
 canvas.addEventListener('pointerdown', event => {
   canvas.setPointerCapture?.(event.pointerId);
   pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
   if (pointers.size === 1) {
     drag = { x: event.clientX, y: event.clientY, moved: 0, at: performance.now() };
+    // 망치는 누르고 있으면 힘을 모은다(떼는 순간 큰 한 방).
+    if (combat.on && combat.tool === 'hammer') {
+      hold = { id: event.pointerId, x: event.clientX, y: event.clientY, at: performance.now() };
+      combat.charging = true;
+      combat.charge = 0;
+      updateChargeUi();
+    }
   } else if (pointers.size === 2) {
     const [a, b] = [...pointers.values()];
     pinchStart = Math.hypot(a.x - b.x, a.y - b.y);
@@ -402,6 +432,12 @@ canvas.addEventListener('pointermove', event => {
   const dx = event.clientX - previous.x;
   const dy = event.clientY - previous.y;
   drag.moved += Math.abs(dx) + Math.abs(dy);
+  if (hold && (Math.abs(event.clientX - hold.x) > 6 || Math.abs(event.clientY - hold.y) > 6)) {
+    hold = null;
+    combat.charging = false;
+    combat.charge = 0;
+    updateChargeUi();
+  }
   if (drag.moved > 6) {
     view.yaw -= dx * 0.0062;
     view.pitch = clamp(view.pitch + dy * 0.0042, -0.16, 0.86);
@@ -411,11 +447,30 @@ canvas.addEventListener('pointermove', event => {
 
 function endPointer(event) {
   const wasDrag = drag;
+  const held = hold && hold.id === event.pointerId ? hold : null;
+  hold = null;
   pointers.delete(event.pointerId);
   if (pointers.size < 2) pinchStart = 0;
   drag = null;
+  const wasCharging = combat.charging;
+  combat.charging = false;
+  if (wasCharging) updateChargeUi();
   if (!wasDrag) return;
-  if (wasDrag.moved < 8 && performance.now() - wasDrag.at < 420) {
+  if (held) {
+    const stillOn = Math.abs(event.clientX - held.x) < 14 && Math.abs(event.clientY - held.y) < 14;
+    const heldMs = performance.now() - held.at;
+    if (stillOn) {
+      const target = pickTargetAt(event) ?? nearestMeleeTarget(toolSpec().reach + 0.45);
+      if (heldMs >= 260) {
+        combat.charge = Math.min(1, Math.max(0.5, (heldMs - 200) / 700));
+        heavyAttack(target);
+      } else {
+        beginAttack(target);
+      }
+      return;
+    }
+  }
+  if (wasDrag.moved < 8 && performance.now() - wasDrag.at < 460) {
     tapWorld(event);
   }
 }
@@ -501,7 +556,7 @@ function stickStep(dt) {
   if (length < 0.001) return;
   dx /= length;
   dz /= length;
-  const walkSpeed = (hammer.on ? 2.6 : 3.3) * clamp(joystick.mag, 0.42, 1);
+  const walkSpeed = (combat.on ? 2.7 : 3.3) * clamp(joystick.mag, 0.42, 1);
   moveStep(dx * walkSpeed * dt, dz * walkSpeed * dt);
   speed = damp(speed, walkSpeed, 10, dt);
   charYaw = dampAngle(charYaw, Math.atan2(dx, dz), 12, dt);
@@ -516,29 +571,21 @@ function dampAngle(current, targetAngle, rate, dt) {
   return current + diff * (1 - Math.exp(-rate * dt));
 }
 
-/* ------------------------------- 망치 ------------------------------- */
+/* ------------------------------- 도구 · 공격 ------------------------------- */
 
 function faceTo(x, z) {
   charYaw = Math.atan2(x - player.x, z - player.z);
 }
 
-function beginSwing(prop) {
-  if (!hammer.on) return;
-  if (hammer.swing > 0) return;
-  hammer.swing = SWING_TIME;
-  hammer.pending = prop ?? null;
-  hammer.impacted = false;
-  hammer.cooldown = 0.4;
-  capybara.swing();
-  sfx.whoosh();
-  if (prop && speed < 0.4) faceTo(prop.center.x, prop.center.z);
+function toolSpec() {
+  return TOOLS[combat.tool] ?? TOOLS.hammer;
 }
 
 function nearestMesh(prop, point) {
-  let bestMesh = prop.hitMeshes[0];
+  let bestMesh = prop.hitMeshes?.[0] ?? null;
   let bestDistance = Infinity;
   const vector = new THREE.Vector3();
-  for (const mesh of prop.hitMeshes) {
+  for (const mesh of prop.hitMeshes ?? []) {
     if (!mesh) continue;
     mesh.getWorldPosition(vector);
     const distance = vector.distanceTo(point);
@@ -550,100 +597,299 @@ function nearestMesh(prop, point) {
   return bestMesh;
 }
 
-function strikeProp(prop) {
-  if (!room?.breakables || prop.broken()) return;
-  const point = prop.strikePoint(player.x, player.z);
-  const normal = new THREE.Vector3(player.x - prop.center.x, 0.35, player.z - prop.center.z).normalize();
-  const mesh = nearestMesh(prop, point);
-  const result = room.breakables.strike(prop, point, normal, mesh);
-  if (!reducedMotion) shake = Math.max(shake, result === 'break' ? 0.42 : 0.16);
+// 물건 → 이번 타격이 들어갈 지점. 폐차는 가장 가까운 부위를 고른다.
+function resolveTarget(prop, x, z) {
+  if (prop.targetFor) {
+    const target = prop.targetFor(x, z);
+    if (target) return { prop, point: target.point, normal: target.normal, mesh: target.mesh };
+  }
+  const point = prop.strikePoint(x, z);
+  const normal = new THREE.Vector3(x - prop.center.x, 0.35, z - prop.center.z).normalize();
+  return { prop, point, normal, mesh: nearestMesh(prop, point) };
+}
+
+function pickTargetAt(event) {
+  if (!room?.breakables) return null;
+  const raycaster = raycasterFrom(event);
+  const hit = room.breakables.pick(raycaster);
+  return hit ? { prop: hit.prop, point: hit.point, normal: hit.normal, mesh: hit.mesh } : null;
+}
+
+function targetAtPoint(point) {
+  // 탄이 날아갈 자리에 남은 물건을 다시 찾는다(그 사이 부서졌을 수 있다).
+  if (!point || !room?.breakables) return null;
+  let best = null;
+  let bestDistance = 1.2;
+  for (const prop of room.breakables.props) {
+    if (prop.broken()) continue;
+    const distance = prop.distanceTo(point.x, point.z);
+    if (distance < bestDistance) {
+      bestDistance = distance;
+      best = prop;
+    }
+  }
+  return best ? resolveTarget(best, point.x, point.z) : null;
+}
+
+function beginAttack(target = null, options = {}) {
+  if (!combat.on) return false;
+  if (combat.swing > 0) return false;
+  const spec = toolSpec();
+  if (spec.kind === 'ranged') return fireRanged(target);
+  if (combat.cooldown > 0) return false;
+  combat.swingTime = spec.swing;
+  combat.impactAt = spec.impactAt;
+  combat.swing = spec.swing;
+  combat.impactDone = false;
+  combat.cooldown = spec.cooldown;
+  combat.pending = target ? { ...target, charge: options.charge ?? 1 } : null;
+  combat.poseName = combat.tool === 'fist' ? (combat.punchSide ? 'punchR' : 'punchL') : 'swing';
+  if (combat.tool === 'fist') {
+    combat.punchSide = 1 - combat.punchSide;
+    capybara.swing(combat.poseName);
+  } else {
+    capybara.swing('swing');
+    sfx.whoosh?.();
+  }
+  if (target?.prop && speed < 0.4) faceTo(target.prop.center.x, target.prop.center.z);
+  return true;
+}
+
+// 누르고 있다가 떼면 큰 한 방 — 넓은 패널이 움푹 들어간다.
+function heavyAttack(target = null) {
+  if (!combat.on || combat.tool !== 'hammer') return;
+  const aim = target ?? nearestMeleeTarget(toolSpec().reach + 0.5);
+  if (!aim) return;
+  combat.charging = false;
+  combat.charge = 0;
+  updateChargeUi();
+  if (beginAttack(aim, { charge: 1.95 })) {
+    sfx.whoosh?.();
+    if (shakeEnabled) setTimeout(() => { shake = Math.max(shake, 0.34); }, 150);
+  }
+}
+
+function nearestMeleeTarget(reach) {
+  if (!room?.breakables) return null;
+  const near = room.breakables.nearest(player.x, player.z, reach);
+  return near ? resolveTarget(near.prop, player.x, player.z) : null;
+}
+
+function fireRanged(target) {
+  const spec = toolSpec();
+  if (combat.cooldown > 0 || !projectiles) return false;
+  let aim = target;
+  if (!aim) {
+    const near = room?.breakables?.nearest(player.x, player.z, 30);
+    if (!near) return false;
+    aim = resolveTarget(near.prop, player.x, player.z);
+  }
+  combat.cooldown = spec.cooldown;
+  combat.swingTime = spec.swing;
+  combat.swing = spec.swing;
+  combat.impactDone = true;
+  combat.pending = null;
+  combat.poseName = combat.tool === 'blaster' ? 'shoot' : 'throw';
+  capybara.swing(combat.poseName);
+  if (speed < 0.4) faceTo(aim.point.x, aim.point.z);
+  const from = capybara.pawWorld(combat.tool === 'balloon' ? 0 : 1, new THREE.Vector3());
+  from.y = Math.max(from.y + 0.3, 0.95);
+  const captured = { ...aim };
+  const power = spec.damage;
+  if (combat.tool === 'blaster') {
+    sfx.blaster?.();
+    projectiles.fireCapsule({
+      from,
+      to: aim.point.clone(),
+      onHit: () => strikeTarget(targetAtPoint(captured.point) ?? captured, power, 'blaster'),
+    });
+  } else {
+    sfx.throwBalloon?.();
+    capybara.setBalloonHeld(false);
+    setTimeout(() => capybara.setBalloonHeld(true), 700);
+    projectiles.throwBalloon({
+      from,
+      to: aim.point.clone(),
+      onHit: point => {
+        projectiles.splash(point, captured.normal.clone(), 1);
+        strikeTarget(targetAtPoint(point) ?? captured, power, 'balloon');
+      },
+    });
+  }
   refreshSmashHud(true);
-  if (result === 'break') {
+  return true;
+}
+
+function strikeTarget(target, power = 1, tool = combat.tool) {
+  if (!target?.prop || !room?.breakables) return null;
+  if (target.prop.broken()) return null;
+  const spec = toolSpec();
+  const point = target.point ?? target.prop.strikePoint(player.x, player.z);
+  const normal = target.normal ?? new THREE.Vector3(0, 1, 0);
+  const result = room.breakables.strike(target.prop, point, normal, target.mesh, power, tool);
+  const kind = typeof result === 'string' ? result : result?.kind;
+  const heavy = kind === 'detach' || kind === 'break' || kind === 'collapse' || (tool === 'hammer' && power > 1.9);
+  if (heavy && shakeEnabled) {
+    shake = Math.max(shake, kind === 'collapse' ? 0.72 : kind === 'detach' ? 0.32 : 0.22);
+    if (kind === 'collapse' || kind === 'detach') {
+      try { navigator.vibrate?.(kind === 'collapse' ? [24, 50, 32] : 22); } catch {}
+    }
+  }
+  refreshSmashHud(true);
+  if (kind === 'break' && !target.prop.wreck) {
     const stats = room.breakables.stats();
     document.dispatchEvent(new CustomEvent('afterbell:toast', {
       detail: {
         message: stats.complete
           ? '💥 ' + stats.total + '개 전부 부쉈어요! 🔄 다시 채우기로 새로 채울 수 있어요'
-          : '💥 ' + prop.label + ' 파괴! (' + stats.broken + '/' + stats.total + ')',
+          : '💥 ' + target.prop.label + ' 파괴! (' + stats.broken + '/' + stats.total + ')',
         kind: 'break',
       },
     }));
   }
+  return result;
 }
 
-function updateHammer(dt) {
-  if (hammer.cooldown > 0) hammer.cooldown = Math.max(0, hammer.cooldown - dt);
-  if (hammer.swing > 0) {
-    hammer.swing = Math.max(0, hammer.swing - dt);
-    const elapsed = SWING_TIME - hammer.swing;
-    if (!hammer.impacted && elapsed >= IMPACT_AT) {
-      hammer.impacted = true;
-      // 망치를 휘두르면 손 닿는 물건이 한꺼번에 찌그러진다(가까울수록 두 대).
-      const targets = room?.breakables
-        ? room.breakables.props
-            .filter(prop => !prop.broken() && prop.distanceTo(player.x, player.z) <= REACH + 0.35)
-            .map(prop => ({ prop, distance: prop.distanceTo(player.x, player.z) }))
-            .sort((a, b) => a.distance - b.distance)
-            .slice(0, 3)
-        : [];
-      for (const item of targets) {
-        strikeProp(item.prop);
-        if (item.distance < 0.95 && !item.prop.broken()) strikeProp(item.prop);
-      }
-      if (!targets.length && hammer.pending && !hammer.pending.broken()) strikeProp(hammer.pending);
+function applyImpact() {
+  const spec = toolSpec();
+  const power = spec.damage * (combat.pending?.charge ?? 1);
+  if (combat.pending?.prop && !combat.pending.prop.broken()) {
+    strikeTarget(combat.pending, power, combat.tool);
+    if (combat.tool === 'fist' && combat.pending.prop.distanceTo(player.x, player.z) < 0.85) {
+      strikeTarget(combat.pending, 0.75, 'fist');
+    }
+    combat.pending = null;
+    return;
+  }
+  if (!room?.breakables) return;
+  const targets = room.breakables.props
+    .filter(prop => !prop.broken() && prop.distanceTo(player.x, player.z) <= spec.reach + 0.35)
+    .map(prop => ({ prop, distance: prop.distanceTo(player.x, player.z) }))
+    .sort((a, b) => a.distance - b.distance)
+    .slice(0, combat.tool === 'hammer' ? 3 : 1);
+  for (const item of targets) strikeTarget(resolveTarget(item.prop, player.x, player.z), power, combat.tool);
+}
+
+function updateAttack(dt) {
+  if (combat.cooldown > 0) combat.cooldown = Math.max(0, combat.cooldown - dt);
+  if (combat.charging) {
+    combat.charge = Math.min(1, combat.charge + dt / 0.85);
+    updateChargeUi();
+  }
+  if (combat.swing > 0) {
+    const elapsed = combat.swingTime - combat.swing;
+    combat.swing = Math.max(0, combat.swing - dt);
+    if (!combat.impactDone && elapsed >= combat.impactAt) {
+      combat.impactDone = true;
+      applyImpact();
     }
     return;
   }
-  if (!hammer.on || !room?.breakables) return;
+  if (!combat.on || !room?.breakables) return;
   if (activeAction) return; // 커피 마시기 같은 몸짓을 하는 동안에는 자동 휘두르기를 멈춘다
-  if (hammer.cooldown > 0) return;
-  const near = room.breakables.nearest(player.x, player.z, REACH);
-  if (near) beginSwing(near.prop);
+  if (combat.charging) return; // 힘을 모으는 동안에는 자동으로 휘두르지 않는다
+  const spec = toolSpec();
+  if (!spec.auto || combat.cooldown > 0) return;
+  const near = room.breakables.nearest(player.x, player.z, spec.reach);
+  if (near) beginAttack(resolveTarget(near.prop, player.x, player.z));
 }
 
-export function setHammer(on) {
+function updateChargeUi() {
+  if (appEl) {
+    appEl.dataset.charging = combat.charging ? 'on' : 'off';
+    appEl.dataset.tool = combat.on ? combat.tool : 'none';
+  }
+  if (chargeFill) chargeFill.style.width = Math.round(combat.charge * 100) + '%';
+}
+
+export function setTool(name) {
+  if (!Object.hasOwn(TOOLS, name)) return combat.tool;
+  combat.tool = name;
+  combat.swing = 0;
+  combat.cooldown = 0;
+  combat.pending = null;
+  combat.charging = false;
+  combat.charge = 0;
+  if (space === 'break' && !combat.on) setToolMode(true);
+  capybara.setGear(combat.on && name !== 'fist' ? name : 'none');
+  if (name === 'balloon') capybara.setBalloonHeld(true);
+  updateChargeUi();
+  refreshSmashHud(true);
+  document.dispatchEvent(new CustomEvent('afterbell:tool', {
+    detail: { tool: name, on: combat.on, label: TOOLS[name].label, hint: TOOLS[name].hint },
+  }));
+  return combat.tool;
+}
+
+export function setToolMode(on) {
   const next = Boolean(on) && space === 'break' && Boolean(renderer);
-  if (hammer.on === next) return;
-  hammer.on = next;
-  hammer.swing = 0;
-  hammer.cooldown = 0;
-  hammer.pending = null;
-  capybara.setHammer(next);
+  if (combat.on === next) return combat.on;
+  combat.on = next;
+  combat.swing = 0;
+  combat.cooldown = 0;
+  combat.pending = null;
+  combat.charging = false;
+  combat.charge = 0;
+  capybara.setGear(next && combat.tool !== 'fist' ? combat.tool : 'none');
   if (!next) capybara.setPose('idle');
   if (smashHud) smashHud.hidden = !next;
-  document.querySelector('#app').dataset.mode = next ? 'hammer' : 'room';
+  if (appEl) appEl.dataset.mode = next ? 'hammer' : 'room';
+  updateChargeUi();
   refreshSmashHud(true);
   document.dispatchEvent(new CustomEvent('afterbell:hammer', {
     detail: {
       on: next,
-      message: next ? '🔨 망치를 들었어요. 걸어가면 손 닿는 물건을 연달아 부숴요.' : '🔨 망치를 내려놓았어요.',
+      tool: combat.tool,
+      label: TOOLS[combat.tool].label,
+      message: next
+        ? TOOLS[combat.tool].icon + ' ' + TOOLS[combat.tool].label + '을(를) 들었어요. ' + TOOLS[combat.tool].hint
+        : '도구를 내려놓았어요.',
     },
   }));
+  return combat.on;
+}
+
+export function setHammer(on) {
+  return setToolMode(on);
 }
 
 export function toggleHammer() {
-  setHammer(!hammer.on);
-  return hammer.on;
+  setToolMode(!combat.on);
+  return combat.on;
 }
 
 export function isHammer() {
-  return hammer.on;
+  return combat.on;
+}
+
+export function getTool() {
+  return combat.tool;
+}
+
+export function setShakeEnabled(on) {
+  shakeEnabled = Boolean(on);
+  if (!shakeEnabled) shake = 0;
+  return shakeEnabled;
+}
+
+export function shakeOn() {
+  return shakeEnabled;
 }
 
 export function refillSmash() {
   if (!room?.breakables) return false;
+  projectiles?.clear();
   room.breakables.reset();
   refreshSmashHud(true);
   document.dispatchEvent(new CustomEvent('afterbell:toast', {
-    detail: { message: '🔄 부서진 물건을 새로 채웠어요.', kind: 'refill' },
+    detail: { message: '🔄 부서진 물건과 폐차를 새로 채웠어요.', kind: 'refill' },
   }));
   return true;
 }
 
 export function swingHammer() {
-  if (!hammer.on || !room?.breakables) return;
-  const near = room.breakables.nearest(player.x, player.z, REACH + 0.4);
-  beginSwing(near?.prop);
+  if (!combat.on || !room?.breakables) return;
+  beginAttack(nearestMeleeTarget(toolSpec().reach + 0.4));
 }
 
 function refreshSmashHud(force = false) {
@@ -659,7 +905,16 @@ function refreshSmashHud(force = false) {
   if (smashState) {
     smashState.textContent = stats.complete ? '전부 부숨 · 다시 채우기' : stats.broken + '/' + stats.total + ' 파괴';
   }
-  if (smashTitle) smashTitle.textContent = BREAK_THEMES[market].props;
+  const wreckProp = room.breakables.props
+    .filter(prop => prop.wreck)
+    .sort((a, b) => a.distanceTo(player.x, player.z) - b.distanceTo(player.x, player.z))[0];
+  if (smashTitle) {
+    smashTitle.textContent = wreckProp
+      ? '폐차 ' + wreckProp.wreck.stage() + '단계 · ' + wreckProp.wreck.stageLabel()
+      : BREAK_THEMES[market].props;
+  }
+  const tag = document.querySelector('#smash-hud .smash-tag');
+  if (tag) tag.textContent = TOOLS[combat.tool].icon + ' ' + TOOLS[combat.tool].label + ' 모드';
   smashHud?.classList.toggle('complete', stats.complete);
   document.dispatchEvent(new CustomEvent('afterbell:progress', { detail: stats }));
 }
@@ -675,7 +930,7 @@ export function playAction(type) {
 
 export function resetWalker(nextMarket) {
   market = Object.hasOwn(BREAK_THEMES, nextMarket) ? nextMarket : 'IREN';
-  if (hammer.on) setHammer(false);
+  if (combat.on) setToolMode(false);
   enterSpace('break', false);
 }
 
@@ -686,12 +941,12 @@ export function setMarket(nextMarket) {
     return;
   }
   market = nextMarket;
-  if (hammer.on) setHammer(false);
+  if (combat.on) setToolMode(false);
   enterSpace('break', false);
 }
 
 export function enterRest() {
-  if (hammer.on) setHammer(false);
+  if (combat.on) setToolMode(false);
   enterSpace('rest');
 }
 
@@ -716,7 +971,7 @@ function simulate(dt) {
     const dx = target.x - player.x;
     const dz = target.z - player.z;
     const distance = Math.hypot(dx, dz);
-    const walkSpeed = hammer.on ? 2.6 : 3.3;
+    const walkSpeed = combat.on ? 2.7 : 3.3;
     if (distance > 0.02) {
       const step = Math.min(distance, walkSpeed * dt);
       moveStep((dx / distance) * step, (dz / distance) * step);
@@ -738,7 +993,8 @@ function simulate(dt) {
     if (clock * 1000 - activeAction.started >= action.duration) activeAction = undefined;
   }
 
-  updateHammer(dt);
+  updateAttack(dt);
+  projectiles?.update(dt);
 
   // 문 앞에 닿으면 공간 전환
   if (room?.doors && doorLock <= 0) {
@@ -762,7 +1018,8 @@ function simulate(dt) {
   capybara.root.rotation.y = charYaw;
   let pose = 'idle';
   if (activeAction) pose = actions[activeAction.type].pose;
-  else if (hammer.on && hammer.swing > 0) pose = 'swing';
+  else if (combat.on && combat.swing > 0) pose = combat.poseName;
+  else if (combat.on && combat.charging && combat.tool === 'hammer') pose = 'windup';
   else if (speed > 0.35) pose = 'walk';
   const actionTime = activeAction ? (clock * 1000 - activeAction.started) / 1000 : 0;
   capybara.update(dt, clock, { pose, speed, actionTime });
@@ -854,8 +1111,11 @@ window.__afterbellDebug = {
   getSpace: () => space,
   getMarket: () => market,
   frames: () => frameCount,
-  hammerOn: () => hammer.on,
+  hammerOn: () => combat.on,
   setHammer,
+  setTool,
+  getTool: () => combat.tool,
+  setToolMode,
   setPlayer: (x, z) => {
     player.x = x;
     player.z = z;
@@ -881,12 +1141,73 @@ window.__afterbellDebug = {
   }) : []),
   stats: () => room?.breakables?.stats(),
   strikeNearest: () => {
-    const near = room?.breakables?.nearest(player.x, player.z, REACH + 0.5);
+    const spec = toolSpec();
+    const near = room?.breakables?.nearest(player.x, player.z, Math.min(spec.reach + 0.5, 30));
     if (near) {
-      beginSwing(near.prop);
+      beginAttack(resolveTarget(near.prop, player.x, player.z));
       return near.prop.label;
     }
     return null;
+  },
+  tool: () => combat.tool,
+  pickAt: (x, y) => {
+    camera.updateMatrixWorld(true);
+    const raycaster = raycasterFrom({ clientX: x, clientY: y });
+    const hit = room?.breakables?.pick(raycaster);
+    if (!hit) return null;
+    const part = hit.prop.wreck ? hit.prop.wreck.meshToPart.get(hit.mesh) : null;
+    return { label: hit.prop.label, part: part?.id ?? null, point: hit.point.toArray().map(v => +v.toFixed(2)) };
+  },
+  tapAt: (x, y) => {
+    tapWorld({ clientX: x, clientY: y });
+    return { on: combat.on, tool: combat.tool, swing: combat.swing, pending: combat.pending?.prop?.label ?? null };
+  },
+  toolOn: () => combat.on,
+  charge: () => combat.charge,
+  charging: () => combat.charging,
+  setView: ({ yaw, pitch, distance }) => {
+    if (typeof yaw === 'number') view.yaw = yaw;
+    if (typeof pitch === 'number') view.pitch = pitch;
+    if (typeof distance === 'number') view.distance = distance;
+    snapCamera();
+  },
+  nearestWreck: () => {
+    const list = (room?.breakables?.props ?? []).filter(prop => prop.wreck);
+    if (!list.length) return null;
+    return list.sort((a, b) => a.distanceTo(player.x, player.z) - b.distanceTo(player.x, player.z))[0];
+  },
+  wreck: () => window.__afterbellDebug.nearestWreck()?.wreck ?? null,
+  wreckInfo: () => window.__afterbellDebug.nearestWreck()?.wreck.info() ?? null,
+  wreckOf: () => (room?.breakables ? room.breakables.props.filter(prop => prop.wreck).map(prop => prop.wreck.info()) : []),
+  // 부위 하나를 지정해 정확히 때린다 — 검증에서 순서를 바꿔 가며 쓴다.
+  hitPart: (id, power = 1.35, tool = 'hammer') => {
+    const prop = window.__afterbellDebug.nearestWreck();
+    if (!prop) return null;
+    const part = prop.wreck.parts.find(item => item.id === id);
+    if (!part) return null;
+    const point = prop.wreck.partScreen(id);
+    const normal = new THREE.Vector3(player.x - point.x, 0.2, player.z - point.z).normalize();
+    const result = room.breakables.strike(prop, point, normal, part.meshes[0], power, tool);
+    refreshSmashHud(true);
+    document.dispatchEvent(new CustomEvent('afterbell:progress', { detail: room.breakables.stats() }));
+    return result;
+  },
+  partScreen: id => {
+    const prop = window.__afterbellDebug.nearestWreck();
+    if (!prop) return null;
+    const world = prop.wreck.partScreen(id);
+    if (!world) return null;
+    camera.updateMatrixWorld(true);
+    const projected = world.clone().project(camera);
+    return {
+      x: Math.round((projected.x * 0.5 + 0.5) * innerWidth),
+      y: Math.round((-projected.y * 0.5 + 0.5) * innerHeight),
+      visible: projected.z < 1 && Math.abs(projected.x) < 1 && Math.abs(projected.y) < 1,
+    };
+  },
+  carStage: () => {
+    const prop = window.__afterbellDebug.nearestWreck();
+    return prop ? { stage: prop.wreck.stage(), label: prop.wreck.stageLabel(), damage: Number(prop.wreck.damage().toFixed(3)) } : null;
   },
   // 느린 소프트웨어 렌더링에서도 걷기·타격 연출을 앞당겨 확인한다.
   step: seconds => {
@@ -894,6 +1215,8 @@ window.__afterbellDebug = {
     for (let t = 0; t < seconds; t += step) simulate(step);
   },
   camera: () => camera.position.toArray(),
+  cameraObject: () => camera,
+  sceneObject: () => scene,
   drink: () => playAction('drink'),
   actionTime: () => (activeAction ? (clock * 1000 - activeAction.started) / 1000 : 0),
   character: () => capybara,
