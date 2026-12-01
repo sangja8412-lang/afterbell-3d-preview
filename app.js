@@ -1,4 +1,4 @@
-import { roomUpdate } from './api.js?v=20261202c';
+import { roomUpdate } from './api.js?v=20261202d';
 import {
   enterBreak,
   enterRest,
@@ -14,9 +14,10 @@ import {
   shakeOn,
   swingHammer,
   toggleHammer,
-} from './walk.js?v=20261202c';
-import { BREAK_THEMES } from './smash.js?v=20261202c';
-import { TOOLS } from './tools.js?v=20261202c';
+} from './walk.js?v=20261202d';
+import { BREAK_THEMES } from './smash.js?v=20261202d';
+import { TOOLS } from './tools.js?v=20261202d';
+import { startChat } from './chat.js?v=20261202d';
 
 const presence = document.querySelector('#presence');
 const status = document.querySelector('#status');
@@ -41,6 +42,7 @@ const statusTimer = { id: 0 };
 let reactionTimer;
 let market = 'IREN';
 let lastCoffee;
+let chat;
 
 function showStatus(message) {
   status.textContent = message;
@@ -98,6 +100,7 @@ function applySpace(detail) {
   paintTabs();
   renderSpaces();
   syncHammerUi();
+  chat?.setRoom(market);
   const inBreak = detail.space === 'break';
   refillButton.hidden = !inBreak;
   hammerButton.hidden = !inBreak;
@@ -253,6 +256,9 @@ paintTabs();
 renderSpaces();
 syncHammerUi();
 if ((params.get('space') ?? '') === 'rest') enterRest();
+
+// 같은 종목방 사람끼리만 오가는 채팅 — 테마를 바꾸면 그 방 대화로 따라간다.
+chat = startChat({ room: market });
 
 updateRoom();
 setInterval(() => { if (!document.hidden) updateRoom(); }, 4000);

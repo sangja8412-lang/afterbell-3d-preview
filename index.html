@@ -7,7 +7,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>장마감 대기실 · 부수는 방 3D</title>
-<link rel="stylesheet" href="./style.css?v=20261202c">
+<link rel="stylesheet" href="./style.css?v=20261202d">
 </head>
 <body>
 <main id="app" data-theme="IREN" data-space="break" data-mode="room">
@@ -79,6 +79,36 @@
     <button id="sigh" type="button"><span class="ico" aria-hidden="true">🌬️</span><span class="lbl">열 식히기</span></button>
   </div>
 </div>
+
+<div id="chat" class="chat">
+  <section id="chat-panel" class="glass chat-panel" aria-label="종목방 채팅" hidden>
+    <header class="chat-head">
+      <div class="chat-title">
+        <strong id="chat-room">아이렌 방</strong>
+        <span id="chat-state" class="chat-state">연결 중</span>
+      </div>
+      <button id="chat-name" class="chat-name" type="button" aria-label="내 닉네임 바꾸기"><span id="chat-nick">닉네임</span> <span aria-hidden="true">✎</span></button>
+      <button id="chat-close" class="chat-x" type="button" aria-label="채팅 접기">✕</button>
+    </header>
+    <form id="chat-name-form" class="chat-name-form" hidden>
+      <label class="sr-only" for="chat-name-input">닉네임</label>
+      <input id="chat-name-input" type="text" maxlength="14" placeholder="닉네임 (14자)" autocomplete="off" enterkeyhint="done">
+      <button type="submit">저장</button>
+    </form>
+    <ol id="chat-log" class="chat-log" role="log" aria-label="종목방 대화"></ol>
+    <form id="chat-form" class="chat-form">
+      <label class="sr-only" for="chat-input">메시지</label>
+      <input id="chat-input" type="text" maxlength="120" placeholder="같은 방 사람들과 한마디…" autocomplete="off" enterkeyhint="send">
+      <button type="submit" aria-label="보내기"><span aria-hidden="true">↑</span></button>
+    </form>
+    <p id="chat-hint" class="chat-hint">아이렌 서버실에 있는 사람들과만 보여요 · 120자</p>
+    <p id="chat-announce" class="sr-only" aria-live="polite"></p>
+  </section>
+  <button id="chat-toggle" class="glass chat-toggle" type="button" aria-expanded="false" aria-controls="chat-panel" aria-label="종목방 채팅 열기">
+    <span aria-hidden="true">💬</span>
+    <span id="chat-badge" class="chat-badge" hidden></span>
+  </button>
+</div>
 </main>
 <script>
   // 콘솔 에러 수집기 — 모바일 검증에서 에러 0건을 확인하는 데 쓴다.
@@ -91,6 +121,6 @@
   const nativeError = console.error.bind(console);
   console.error = (...args) => { record('console.error', args.join(' ')); nativeError(...args); };
 </script>
-<script type="module" src="./app.js?v=20261202c"></script>
+<script type="module" src="./app.js?v=20261202d"></script>
 </body>
 </html>
