@@ -7,6 +7,9 @@ const PRESENCE = 18000;
 const localKey = 'afterbell.room-state.v1';
 let mode = 'auto';
 
+// GitHub Pages 같은 정적 호스팅에는 /api 가 없다 — 처음부터 브라우저 저장소 모드로 간다.
+if (typeof location !== 'undefined' && /(^|\.)github\.io$/.test(location.hostname)) mode = 'local';
+
 function readState() {
   try {
     const parsed = JSON.parse(localStorage.getItem(localKey) ?? '{}');
