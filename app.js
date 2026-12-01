@@ -142,7 +142,7 @@ for (const button of document.querySelectorAll('[data-room]')) {
     history.replaceState(null, '', '?room=' + next);
     setMarket(next);
     paintTabs();
-    showStatus('🔨 ' + BREAK_THEMES[next].name + ' 테마로 바꿨어요.');
+    showStatus('🔨 ' + BREAK_THEMES[next].name + ' 테마로 이동했어요.');
   });
 }
 

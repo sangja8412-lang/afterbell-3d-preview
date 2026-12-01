@@ -655,10 +655,14 @@ export function resetWalker(nextMarket) {
 }
 
 export function setMarket(nextMarket) {
-  if (!Object.hasOwn(BREAK_THEMES, nextMarket) || nextMarket === market) return;
+  // 테마는 부수는 방의 것 — 테마를 고르면 부수는 방으로 돌아온다.
+  if (!Object.hasOwn(BREAK_THEMES, nextMarket) || nextMarket === market) {
+    if (nextMarket === market && space !== 'break') enterSpace('break');
+    return;
+  }
   market = nextMarket;
   if (hammer.on) setHammer(false);
-  enterSpace(space, false);
+  enterSpace('break', false);
 }
 
 export function enterRest() {
