@@ -1,5 +1,5 @@
 // 주황 목도리 카피바라 — 장마감 대기실의 캐릭터를 프리미티브로 리깅한다.
-// 대기 / 걷기 / 조작 / 커피 / 냉각 자세를 목표 각도로 보간한다.
+// 대기 / 걷기 / 조작 / 커피 / 냉각 / 망치 자세를 목표 각도로 보간한다.
 
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 const damp = (current, target, rate, dt) => current + (target - current) * (1 - Math.exp(-rate * dt));
@@ -148,6 +148,33 @@ export function createCapybara(THREE) {
     arms.push({ shoulder, paw, side });
   }
 
+  // 오른손에 쥐는 망치 — 망치 모드에서만 보인다.
+  const hammer = new THREE.Group();
+  const handleMat = skin(0x8a5a30, 0.72);
+  const gripMat = skin(0x2f2a26, 0.9);
+  const headMat = new THREE.MeshStandardMaterial({ color: 0x9aa6ae, roughness: 0.34, metalness: 0.92, envMapIntensity: 1.2 });
+  const headDark = new THREE.MeshStandardMaterial({ color: 0x5d666e, roughness: 0.42, metalness: 0.8 });
+  const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.031, 0.6, 12), handleMat);
+  shaft.position.y = -0.3;
+  const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.033, 0.033, 0.16, 12), gripMat);
+  grip.position.y = -0.1;
+  const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.042, 0.05, 12), headDark);
+  collar.position.y = -0.58;
+  const hammerHead = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.115, 0.28), headMat);
+  hammerHead.position.y = -0.63;
+  const hammerFace = new THREE.Mesh(new THREE.BoxGeometry(0.082, 0.1, 0.06), headDark);
+  hammerFace.position.set(0, -0.63, 0.15);
+  const hammerSpike = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.09, 8), headDark);
+  hammerSpike.position.set(0, -0.63, -0.18);
+  hammerSpike.rotation.x = -Math.PI / 2;
+  hammer.add(shaft, grip, collar, hammerHead, hammerFace, hammerSpike);
+  hammer.position.set(0.02, -0.27, 0.06);
+  hammer.rotation.x = -0.12;
+  hammer.rotation.z = -0.08;
+  hammer.scale.setScalar(1.35);
+  hammer.visible = false;
+  arms[1].shoulder.add(hammer);
+
   // 오른손에 쥐는 커피 컵
   const cup = new THREE.Group();
   const cupBody = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.042, 0.11, 12), mats.cup);
@@ -186,6 +213,8 @@ export function createCapybara(THREE) {
   let walkPhase = 0;
   let poseName = 'idle';
   let poseHold = 0;
+  let hammerOn = false;
+  let swingHold = 0;
 
   function setPoseState(next) {
     if (next === poseName) return;
@@ -193,8 +222,27 @@ export function createCapybara(THREE) {
     poseHold = 0;
   }
 
+  const SWING_TIME = 0.42;
+  const easeOut = v => 1 - Math.pow(1 - Math.min(1, Math.max(0, v)), 3);
+
   function targetsFor(name, t, speed) {
     const out = { ...rest };
+    if (name === 'swing') {
+      const p = Math.min(1, swingHold / SWING_TIME);
+      let arm;
+      if (p < 0.4) arm = -0.3 - 1.75 * easeOut(p / 0.4);
+      else if (p < 0.72) arm = -2.05 + 3.15 * easeOut((p - 0.4) / 0.32);
+      else arm = 1.1 - 1.4 * easeOut((p - 0.72) / 0.28);
+      out.armRx = arm;
+      out.armRz = -0.1 - Math.sin(p * Math.PI) * 0.22;
+      out.armLx = -0.15 - Math.sin(p * Math.PI) * 0.75;
+      out.armLz = 0.3;
+      out.bodyX = p < 0.42 ? -0.12 : 0.2;
+      out.headX = p < 0.42 ? -0.14 : 0.2;
+      out.legLx = p < 0.42 ? -0.12 : 0.16;
+      out.legRx = p < 0.42 ? 0.12 : -0.16;
+      return out;
+    }
     if (name === 'walk' || speed > 0.35) {
       const swing = Math.sin(walkPhase) * 0.62;
       out.legLx = swing;
@@ -275,6 +323,12 @@ export function createCapybara(THREE) {
     poseHold += dt;
     walkPhase += dt * (5.4 + Math.min(4, speed * 1.2));
     const desired = targetsFor(name, time, speed);
+    // 망치를 든 동안에는 오른팔이 망치를 놓지 않도록 자세를 덮어쓴다.
+    if (hammerOn && name !== 'swing' && name !== 'drink' && name !== 'offer') {
+      const bob = name === 'walk' ? Math.sin(walkPhase) * 0.12 : Math.sin(time * 1.7) * 0.04;
+      desired.armRx = -0.52 + bob;
+      desired.armRz = -0.46;
+    }
     const rate = name === 'idle' ? 6 : 12;
     for (const key of Object.keys(rest)) {
       pose[key] = damp(pose[key], desired[key], rate, dt);
@@ -290,6 +344,10 @@ export function createCapybara(THREE) {
     arms[0].shoulder.rotation.z = pose.armLz;
     arms[1].shoulder.rotation.x = pose.armRx;
     arms[1].shoulder.rotation.z = pose.armRz;
+
+    const hammerVisible = hammerOn && name !== 'drink' && name !== 'offer';
+    if (hammer.visible !== hammerVisible) hammer.visible = hammerVisible;
+    if (name === 'swing') swingHold += dt;
 
     const wantCup = name === 'drink' || name === 'offer';
     if (wantCup !== cupVisible) {
@@ -309,5 +367,19 @@ export function createCapybara(THREE) {
     for (const eye of eyes) eye.scale.y = blink > 0.985 ? 0.2 : 1.05;
   }
 
-  return { root, update, setPose: setPoseState };
+  return {
+    root,
+    update,
+    setPose: setPoseState,
+    setHammer(on) {
+      hammerOn = Boolean(on);
+      if (!hammerOn) swingHold = 0;
+      hammer.visible = hammerOn;
+    },
+    swing() {
+      swingHold = 0;
+      poseName = 'swing';
+      poseHold = 0;
+    },
+  };
 }

@@ -1,43 +1,37 @@
-// 부수기 모드 — 파쇄 공간(3D)과 방마다 다른 부수는 물건·타격 연출.
-// 파괴 상태는 이 모듈이 만든 지오메트리에만 남는다. 방 상태·예약·커피·배지 저장은 건드리지 않는다.
+// 부수기 시스템 — 방 안에 놓인 가구·장비를 캐릭터가 망치로 직접 부순다.
+// 부서진 상태는 이 화면의 3D 지오메트리에만 남는다(예약·커피·배지 저장은 건드리지 않는다).
 
-import { sfx } from './audio.js?v=20261201a';
-import { makeModelYKit } from './rooms.js?v=20261201a';
+import { sfx } from './audio.js?v=20261201b';
+import { makeModelYKit } from './rooms.js?v=20261201b';
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-const Y_AXIS = { x: 0, y: 1, z: 0 };
+const rnd = (a, b) => a + Math.random() * (b - a);
 
-export const SMASH_SPACES = {
+export const BREAK_THEMES = {
   IREN: {
-    title: '아이렌 파쇄장',
-    targets: '폐서버 랙 · 모니터',
-    tip: '랙 문을 눌러 찌그러뜨려 보세요. 다 부수면 팬과 부품이 와르르 떨어져요.',
+    name: '아이렌 서버실',
+    short: 'IREN · 서버실',
     accent: '#7ef0d2',
-    span: 2.75,
-    pad: 0.45,
-    view: { target: { x: 0.0, y: 1.0, z: 0 }, yaw: Math.PI + 0.05, pitch: 0.12, distance: 4.6 },
+    props: '서버 랙 · 모니터 · 책상 · 캐비닛 · 박스',
+    tip: '랙과 모니터를 망치로 부숴 보세요. 걸어가기만 해도 손 닿는 물건을 연달아 때려요.',
   },
   SOXL: {
-    title: '웨이퍼 파쇄장',
-    targets: '불량 웨이퍼 · 빈 카세트',
-    tip: '웨이퍼를 눌러 금을 퍼뜨려 보세요. 마지막엔 얇은 조각으로 쨍 하고 깨져요.',
+    name: 'SOXL 반도체 팹',
+    short: 'SOXL · 팹',
     accent: '#d9b8ff',
-    span: 2.6,
-    pad: 0.5,
-    view: { target: { x: 0.0, y: 0.92, z: 0 }, yaw: Math.PI - 0.04, pitch: 0.1, distance: 4.3 },
+    props: '웨이퍼 · 카세트 · 검사 장비 · 가스통 · 공구 카트',
+    tip: '웨이퍼와 카세트는 한 방에 쨍 깨져요. 설비는 여러 번 때려야 무너져요.',
   },
   TSLA: {
-    title: '테슬라 폐차장',
-    targets: '폐차된 Model Y · 폐충전기',
-    tip: '차체를 눌러 움푹 들어가게 하세요. 다 부수면 범퍼가 툭 떨어져요.',
+    name: '테슬라 차고·쇼룸',
+    short: 'TSLA · 차고',
     accent: '#ffba8c',
-    span: 3.7,
-    pad: 2.0,
-    view: { target: { x: 0.05, y: 0.85, z: 0 }, yaw: Math.PI - 0.09, pitch: 0.17, distance: 5.9 },
+    props: 'Model Y · 슈퍼차저 · 공구대 · 타이어 · 드럼통',
+    tip: '차체는 열두 번쯤 때려야 주저앉아요. 타이어와 박스는 툭툭 부서져요.',
   },
 };
 
-/* ------------------------------- 공용 도구 ------------------------------- */
+/* ------------------------------- 캔버스 질감 ------------------------------- */
 
 function canvasTexture(THREE, width, height, draw, options = {}) {
   const canvas = document.createElement('canvas');
@@ -47,11 +41,8 @@ function canvasTexture(THREE, width, height, draw, options = {}) {
   draw(ctx, width, height);
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
-  if (options.clamp) texture.wrapS = texture.wrapT = THREE.ClampToEdgeWrapping;
-  if (options.repeat) {
-    texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
-    texture.repeat.set(options.repeat[0], options.repeat[1]);
-  }
+  texture.wrapS = texture.wrapT = options.clamp ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping;
+  if (options.repeat) texture.repeat.set(options.repeat[0], options.repeat[1]);
   texture.anisotropy = 4;
   return texture;
 }
@@ -60,7 +51,7 @@ function grunge(ctx, w, h, count, alpha, light = 0) {
   for (let i = 0; i < count; i++) {
     const x = Math.random() * w;
     const y = Math.random() * h;
-    const r = Math.random() * 2.6 + 0.4;
+    const r = Math.random() * 2.4 + 0.4;
     ctx.fillStyle = light ? `rgba(255,255,255,${alpha * Math.random()})` : `rgba(0,0,0,${alpha * Math.random()})`;
     ctx.beginPath();
     ctx.arc(x, y, r, 0, Math.PI * 2);
@@ -68,70 +59,116 @@ function grunge(ctx, w, h, count, alpha, light = 0) {
   }
 }
 
-function floorTexture(THREE) {
-  return canvasTexture(THREE, 512, 512, (ctx, w, h) => {
-    ctx.fillStyle = '#2a2f33';
-    ctx.fillRect(0, 0, w, h);
-    ctx.fillStyle = 'rgba(255,255,255,0.03)';
-    for (let i = 0; i < 24; i++) {
-      ctx.fillRect(Math.random() * w, Math.random() * h, 40 + Math.random() * 120, 2);
-    }
-    for (let i = 0; i < 18; i++) {
-      const x = Math.random() * w;
-      const y = Math.random() * h;
-      const r = 26 + Math.random() * 90;
-      const g = ctx.createRadialGradient(x, y, 0, x, y, r);
-      g.addColorStop(0, `rgba(${60 + Math.random() * 40},${40 + Math.random() * 20},${20 + Math.random() * 14},0.16)`);
-      g.addColorStop(1, 'rgba(0,0,0,0)');
-      ctx.fillStyle = g;
-      ctx.fillRect(x - r, y - r, r * 2, r * 2);
-    }
-    ctx.strokeStyle = 'rgba(0,0,0,0.55)';
-    ctx.lineWidth = 3;
-    for (let i = 0; i <= w; i += 256) {
-      ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, h); ctx.stroke();
-      ctx.beginPath(); ctx.moveTo(0, i); ctx.lineTo(w, i); ctx.stroke();
-    }
-    grunge(ctx, w, h, 2600, 0.2);
-    grunge(ctx, w, h, 900, 0.05, 1);
-  }, { repeat: [4, 4] });
+function meshBox(THREE, parent, w, h, d, material, x, y, z, options = {}) {
+  const geometry = new THREE.BoxGeometry(w, h, d, options.segments?.[0] ?? 1, options.segments?.[1] ?? 1, options.segments?.[2] ?? 1);
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.position.set(x, y, z);
+  if (options.rotation) mesh.rotation.set(...options.rotation);
+  mesh.castShadow = options.cast ?? true;
+  mesh.receiveShadow = options.receive ?? true;
+  parent.add(mesh);
+  return mesh;
 }
 
-function wallTexture(THREE) {
-  return canvasTexture(THREE, 512, 512, (ctx, w, h) => {
-    ctx.fillStyle = '#2b343a';
+function meshCylinder(THREE, parent, rt, rb, h, material, x, y, z, options = {}) {
+  const mesh = new THREE.Mesh(new THREE.CylinderGeometry(rt, rb, h, options.segments ?? 16), material);
+  mesh.position.set(x, y, z);
+  if (options.rotation) mesh.rotation.set(...options.rotation);
+  mesh.castShadow = options.cast ?? true;
+  mesh.receiveShadow = options.receive ?? true;
+  parent.add(mesh);
+  return mesh;
+}
+
+/* ------------------------------ 테마별 재질 ------------------------------ */
+
+function themeMaterials(THREE, market) {
+  const accent = market === 'SOXL' ? 0xd9b8ff : market === 'TSLA' ? 0xffba8c : 0x7ef0d2;
+  const screenTint = market === 'SOXL' ? '#c9b0ff' : market === 'TSLA' ? '#ffb183' : '#6ff0d7';
+  const std = (color, roughness = 0.6, metalness = 0.3, extra = {}) =>
+    new THREE.MeshStandardMaterial({ color, roughness, metalness, ...extra });
+  return {
+    accent,
+    steel: std(0x8b979f, 0.42, 0.72, { envMapIntensity: 1.2 }),
+    steelDark: std(0x39434b, 0.5, 0.7),
+    dark: std(0x1d2429, 0.62, 0.55),
+    rubber: std(0x15181b, 0.92, 0.04),
+    wood: std(market === 'TSLA' ? 0x8a6541 : 0x6d5334, 0.78, 0.08),
+    woodDark: std(0x4a3622, 0.82, 0.06),
+    cardboard: std(0xa9855a, 0.92, 0.02),
+    plastic: std(0xcfc7b4, 0.7, 0.1),
+    hazard: new THREE.MeshStandardMaterial({ color: 0xe8c04a, roughness: 0.7, metalness: 0.2 }),
+    accentMat: new THREE.MeshBasicMaterial({ color: accent, toneMapped: false }),
+    screen: new THREE.MeshBasicMaterial({ color: 0x0a1a1f, toneMapped: false }),
+    screenLit: new THREE.MeshBasicMaterial({ map: screenTexture(THREE, screenTint), toneMapped: false }),
+    glass: new THREE.MeshPhysicalMaterial({
+      color: market === 'SOXL' ? 0xcdbdf4 : market === 'TSLA' ? 0xffcdb4 : 0xbfe8ec,
+      roughness: 0.06, metalness: 0.1, transparent: true, opacity: 0.32, envMapIntensity: 1.6,
+    }),
+    wafer: new THREE.MeshPhysicalMaterial({
+      color: 0x9fb6d8, roughness: 0.06, metalness: 0.85, clearcoat: 1, clearcoatRoughness: 0.08,
+      envMapIntensity: 1.8, iridescence: 0.7, iridescenceIOR: 1.6,
+    }),
+    screenTint,
+  };
+}
+
+function screenTexture(THREE, tint = '#6ff0d7') {
+  return canvasTexture(THREE, 256, 160, (ctx, w, h) => {
+    ctx.fillStyle = '#04100f';
     ctx.fillRect(0, 0, w, h);
-    for (let i = 0; i < 40; i++) {
-      ctx.fillStyle = `rgba(150,172,184,${0.03 + Math.random() * 0.06})`;
-      ctx.fillRect(Math.random() * w, Math.random() * h, 6 + Math.random() * 26, 90 + Math.random() * 260);
+    ctx.strokeStyle = `${tint}44`;
+    ctx.lineWidth = 1;
+    for (let y = 10; y < h; y += 14) {
+      ctx.beginPath(); ctx.moveTo(8, y); ctx.lineTo(w - 8, y); ctx.stroke();
     }
-    ctx.strokeStyle = 'rgba(0,0,0,0.6)';
-    for (let x = 0; x < w; x += 128) {
-      ctx.lineWidth = 4;
-      ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke();
+    ctx.fillStyle = `${tint}cc`;
+    ctx.fillRect(12, 12, 62, 6);
+    ctx.fillRect(12, 24, 34, 4);
+    for (let i = 0; i < 14; i++) {
+      const x = 16 + i * 16;
+      const bar = 8 + Math.random() * 46;
+      ctx.fillStyle = i % 3 === 0 ? `${tint}ee` : `${tint}88`;
+      ctx.fillRect(x, h - 18 - bar, 9, bar);
     }
-    grunge(ctx, w, h, 1400, 0.16);
-  }, { repeat: [3, 1] });
+    ctx.strokeStyle = `${tint}55`;
+    ctx.strokeRect(4, 4, w - 8, h - 8);
+  }, { clamp: true });
+}
+
+function woodTexture(THREE, base = '#6d5334') {
+  return canvasTexture(THREE, 256, 256, (ctx, w, h) => {
+    ctx.fillStyle = base;
+    ctx.fillRect(0, 0, w, h);
+    for (let i = 0; i < 26; i++) {
+      ctx.strokeStyle = `rgba(0,0,0,${0.05 + Math.random() * 0.12})`;
+      ctx.lineWidth = 1 + Math.random() * 2;
+      const y = Math.random() * h;
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      for (let x = 0; x <= w; x += 24) ctx.lineTo(x, y + Math.sin(x * 0.05 + i) * 3);
+      ctx.stroke();
+    }
+    grunge(ctx, w, h, 200, 0.1);
+  }, { repeat: [2, 1] });
 }
 
 function hazardTexture(THREE) {
-  return canvasTexture(THREE, 256, 256, (ctx, w, h) => {
-    ctx.fillStyle = '#d8ab2c';
+  return canvasTexture(THREE, 128, 64, (ctx, w, h) => {
+    ctx.fillStyle = '#1b1c1a';
     ctx.fillRect(0, 0, w, h);
-    ctx.fillStyle = '#15161a';
-    ctx.lineWidth = 0;
-    for (let i = -h; i < w + h; i += 64) {
+    ctx.fillStyle = '#e7bd3f';
+    for (let x = -h; x < w + h; x += 34) {
       ctx.beginPath();
-      ctx.moveTo(i, 0);
-      ctx.lineTo(i + 32, 0);
-      ctx.lineTo(i + 32 + h, h);
-      ctx.lineTo(i + h, h);
+      ctx.moveTo(x, h); ctx.lineTo(x + 17, h); ctx.lineTo(x + 17 + h, 0); ctx.lineTo(x + h, 0);
       ctx.closePath();
       ctx.fill();
     }
-    grunge(ctx, w, h, 700, 0.4);
-  }, { repeat: [6, 1] });
+    grunge(ctx, w, h, 120, 0.22);
+  }, { repeat: [4, 1] });
 }
+
+/* --------------------------------- 효과 --------------------------------- */
 
 function sparkSprite(THREE) {
   return canvasTexture(THREE, 64, 64, (ctx, w, h) => {
@@ -144,160 +181,8 @@ function sparkSprite(THREE) {
   }, { clamp: true });
 }
 
-function labelSprite(THREE, text, { color = '#e8fbff', edge = 'rgba(126,240,210,0.75)', width = 300, height = 76 } = {}) {
-  const texture = canvasTexture(THREE, width, height, (ctx, w, h) => {
-    ctx.fillStyle = 'rgba(8,16,20,0.86)';
-    const r = 16;
-    ctx.beginPath();
-    ctx.moveTo(r, 0); ctx.lineTo(w - r, 0); ctx.quadraticCurveTo(w, 0, w, r);
-    ctx.lineTo(w, h - r); ctx.quadraticCurveTo(w, h, w - r, h);
-    ctx.lineTo(r, h); ctx.quadraticCurveTo(0, h, 0, h - r);
-    ctx.lineTo(0, r); ctx.quadraticCurveTo(0, 0, r, 0);
-    ctx.fill();
-    ctx.strokeStyle = edge;
-    ctx.lineWidth = 3;
-    ctx.stroke();
-    ctx.fillStyle = color;
-    ctx.font = 'bold 30px system-ui, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(text, w / 2, h / 2 + 1);
-  }, { clamp: true });
-  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, transparent: true, depthWrite: false }));
-  sprite.scale.set((width / height) * 0.42, 0.42, 1);
-  return sprite;
-}
-
-function box(parent, THREE, w, h, d, material, x, y, z, options = {}) {
-  const geometry = new THREE.BoxGeometry(w, h, d, options.segments?.[0] ?? 1, options.segments?.[1] ?? 1, options.segments?.[2] ?? 1);
-  const mesh = new THREE.Mesh(geometry, material);
-  mesh.position.set(x, y, z);
-  if (options.rotation) mesh.rotation.set(...options.rotation);
-  mesh.castShadow = options.cast ?? true;
-  mesh.receiveShadow = options.receive ?? true;
-  parent.add(mesh);
-  return mesh;
-}
-
-// 문·차체 패널처럼 면이 넓은 메시를 맞은 자리 기준으로 움푹 눌러 넣는다.
-function makeDentable(mesh, { radius = 0.3, depth = 0.045 } = {}) {
-  const geometry = mesh.geometry;
-  const rest = Float32Array.from(geometry.attributes.position.array);
-  const normals = Float32Array.from(geometry.attributes.normal.array);
-  return {
-    mesh,
-    dent(localPoint, amount = depth, r = radius) {
-      const position = geometry.attributes.position;
-      const array = position.array;
-      for (let i = 0; i < position.count; i++) {
-        const x = array[i * 3];
-        const y = array[i * 3 + 1];
-        const z = array[i * 3 + 2];
-        const distance = Math.hypot(x - localPoint.x, y - localPoint.y, z - localPoint.z);
-        if (distance >= r) continue;
-        const weight = Math.pow(1 - distance / r, 2);
-        array[i * 3] -= normals[i * 3] * amount * weight;
-        array[i * 3 + 1] -= normals[i * 3 + 1] * amount * weight;
-        array[i * 3 + 2] -= normals[i * 3 + 2] * amount * weight;
-      }
-      position.needsUpdate = true;
-      geometry.computeVertexNormals();
-      geometry.computeBoundingSphere();
-    },
-    rest() {
-      geometry.attributes.position.array.set(rest);
-      geometry.attributes.position.needsUpdate = true;
-      geometry.computeVertexNormals();
-      geometry.computeBoundingSphere();
-    },
-  };
-}
-
-// 차체처럼 되돌릴 수 없는 면에는 맞은 자리에 움푹 들어간 자국을 붙인다.
-// 표면에 살짝 띄운 반투명 판이라 어느 각도에서도 찌그러진 자리가 보인다.
-function dentTexture(THREE) {
-  return canvasTexture(THREE, 128, 128, (ctx, w, h) => {
-    const gradient = ctx.createRadialGradient(w * 0.5, h * 0.52, 2, w * 0.5, h * 0.5, w / 2);
-    gradient.addColorStop(0, 'rgba(6,9,12,0.62)');
-    gradient.addColorStop(0.42, 'rgba(10,14,18,0.5)');
-    gradient.addColorStop(0.72, 'rgba(24,30,36,0.28)');
-    gradient.addColorStop(1, 'rgba(0,0,0,0)');
-    ctx.fillStyle = gradient;
-    ctx.beginPath();
-    ctx.arc(w / 2, h / 2, w / 2, 0, Math.PI * 2);
-    ctx.fill();
-    // 펴인 판의 아래쪽에 거스러진 빛
-    ctx.strokeStyle = 'rgba(214,232,244,0.2)';
-    ctx.lineWidth = 2.5;
-    ctx.beginPath();
-    ctx.arc(w / 2, h * 0.5, w * 0.31, Math.PI * 0.12, Math.PI * 0.62);
-    ctx.stroke();
-  }, { clamp: true });
-}
-
-function dentPatch(THREE, parent, point, normal, size, texture) {
-  const mesh = new THREE.Mesh(
-    new THREE.PlaneGeometry(size * 2, size * 2 * 0.82),
-    new THREE.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false, toneMapped: false, opacity: 0.88 }),
-  );
-  mesh.position.copy(point).addScaledVector(normal, 0.01);
-  mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), normal.clone().normalize());
-  mesh.rotateZ(Math.random() * Math.PI * 2);
-  mesh.renderOrder = 2;
-  parent.add(mesh);
-  return mesh;
-}
-
-// 금이 퍼지는 표면 — 캔버스에 금을 그려 텍스처를 갱신한다.
-function crackSurface(THREE, size, drawBase) {
-  const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = size;
-  const ctx = canvas.getContext('2d');
-  drawBase(ctx, size, size);
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  texture.anisotropy = 4;
-  return {
-    canvas,
-    ctx,
-    texture,
-    crack(u, v, { lines = 5, spread = 0.5 } = {}) {
-      const x0 = u * size;
-      const y0 = (1 - v) * size;
-      ctx.save();
-      ctx.lineCap = 'round';
-      ctx.shadowColor = 'rgba(170,240,255,0.85)';
-      ctx.shadowBlur = 5;
-      for (let i = 0; i < lines; i++) {
-        let angle = Math.random() * Math.PI * 2;
-        let x = x0;
-        let y = y0;
-        const reach = size * spread * (0.4 + Math.random() * 0.7);
-        let travelled = 0;
-        ctx.beginPath();
-        ctx.moveTo(x, y);
-        while (travelled < reach) {
-          const step = size * (0.018 + Math.random() * 0.03);
-          angle += (Math.random() - 0.5) * 0.85;
-          x += Math.cos(angle) * step;
-          y += Math.sin(angle) * step;
-          travelled += step;
-          ctx.lineWidth = Math.max(0.7, 2.1 * (1 - travelled / reach));
-          ctx.strokeStyle = `rgba(236,250,255,${0.55 + Math.random() * 0.4})`;
-          ctx.lineTo(x, y);
-        }
-        ctx.stroke();
-      }
-      ctx.restore();
-      texture.needsUpdate = true;
-    },
-  };
-}
-
-/* ------------------------------- 불꽃·파편 ------------------------------- */
-
 function createSparks(THREE, parent) {
-  const COUNT = 240;
+  const COUNT = 260;
   const positions = new Float32Array(COUNT * 3);
   const colors = new Float32Array(COUNT * 3);
   const velocities = new Float32Array(COUNT * 3);
@@ -306,26 +191,26 @@ function createSparks(THREE, parent) {
   geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
   geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   const points = new THREE.Points(geometry, new THREE.PointsMaterial({
-    size: 0.055, map: sparkSprite(THREE), vertexColors: true, transparent: true,
-    depthWrite: false, blending: THREE.AdditiveBlending, sizeAttenuation: true, opacity: 0.96,
+    size: 0.06, map: sparkSprite(THREE), vertexColors: true, transparent: true,
+    depthWrite: false, blending: THREE.AdditiveBlending, sizeAttenuation: true, opacity: 0.95,
   }));
   points.frustumCulled = false;
   points.renderOrder = 4;
   parent.add(points);
   let cursor = 0;
 
-  function burst(origin, normal, count, color) {
+  function burst(origin, normal, count, color, power = 1) {
     for (let i = 0; i < count; i++) {
       const idx = cursor;
       cursor = (cursor + 1) % COUNT;
-      positions[idx * 3] = origin.x + (Math.random() - 0.5) * 0.1;
-      positions[idx * 3 + 1] = origin.y + (Math.random() - 0.5) * 0.1;
-      positions[idx * 3 + 2] = origin.z + (Math.random() - 0.5) * 0.1;
-      const spread = 1.5;
-      velocities[idx * 3] = normal.x * 1.1 + (Math.random() - 0.5) * spread;
-      velocities[idx * 3 + 1] = normal.y * 1.1 + Math.random() * 1.9 + 0.5;
-      velocities[idx * 3 + 2] = normal.z * 1.1 + (Math.random() - 0.5) * spread;
-      life[idx] = 0.32 + Math.random() * 0.5;
+      positions[idx * 3] = origin.x + rnd(-0.08, 0.08);
+      positions[idx * 3 + 1] = origin.y + rnd(-0.08, 0.08);
+      positions[idx * 3 + 2] = origin.z + rnd(-0.08, 0.08);
+      const spread = 1.6 * power;
+      velocities[idx * 3] = normal.x * 1.2 * power + rnd(-spread, spread);
+      velocities[idx * 3 + 1] = normal.y * 1.2 * power + rnd(0.4, 2.0) * power;
+      velocities[idx * 3 + 2] = normal.z * 1.2 * power + rnd(-spread, spread);
+      life[idx] = rnd(0.28, 0.72);
       colors[idx * 3] = color[0];
       colors[idx * 3 + 1] = color[1];
       colors[idx * 3 + 2] = color[2];
@@ -340,12 +225,12 @@ function createSparks(THREE, parent) {
       if (life[i] <= 0) continue;
       dirty = true;
       life[i] -= dt;
-      velocities[i * 3 + 1] -= 6.2 * dt;
+      velocities[i * 3 + 1] -= 7.2 * dt;
       positions[i * 3] += velocities[i * 3] * dt;
       positions[i * 3 + 1] += velocities[i * 3 + 1] * dt;
       positions[i * 3 + 2] += velocities[i * 3 + 2] * dt;
-      if (positions[i * 3 + 1] < 0.02) {
-        positions[i * 3 + 1] = 0.02;
+      if (positions[i * 3 + 1] < 0.03) {
+        positions[i * 3 + 1] = 0.03;
         life[i] = 0;
       }
       if (life[i] <= 0) {
@@ -368,8 +253,8 @@ function createSparks(THREE, parent) {
 function createDebrisField(THREE, parent) {
   const items = [];
 
-  function fall(mesh, { velocity = [0, 1, 0], spin = [0, 0, 0], radius = 0.16 } = {}) {
-    parent.attach(mesh);
+  function fall(mesh, { velocity = [0, 1, 0], spin = [0, 0, 0], radius = 0.14 } = {}) {
+    if (mesh.parent !== parent) parent.attach(mesh);
     mesh.castShadow = true;
     items.push({
       mesh,
@@ -383,635 +268,627 @@ function createDebrisField(THREE, parent) {
   function update(dt) {
     for (const item of items) {
       if (item.rest) continue;
-      item.velocity.y -= 11.5 * dt;
+      item.velocity.y -= 12.5 * dt;
       item.mesh.position.addScaledVector(item.velocity, dt);
       item.mesh.rotation.x += item.spin.x * dt;
       item.mesh.rotation.y += item.spin.y * dt;
       item.mesh.rotation.z += item.spin.z * dt;
       if (item.mesh.position.y < item.radius) {
         item.mesh.position.y = item.radius;
-        if (Math.abs(item.velocity.y) < 1.4) {
+        if (Math.abs(item.velocity.y) < 1.5) {
           item.rest = true;
           item.velocity.set(0, 0, 0);
+          item.mesh.rotation.x = Math.round(item.mesh.rotation.x / (Math.PI / 2)) * (Math.PI / 2);
+          item.mesh.rotation.z = Math.round(item.mesh.rotation.z / (Math.PI / 2)) * (Math.PI / 2);
         } else {
-          item.velocity.y = -item.velocity.y * 0.3;
-          item.velocity.x *= 0.68;
-          item.velocity.z *= 0.68;
-          item.spin.multiplyScalar(0.55);
+          item.velocity.y = -item.velocity.y * 0.28;
+          item.velocity.x *= 0.66;
+          item.velocity.z *= 0.66;
+          item.spin.multiplyScalar(0.5);
         }
       }
     }
   }
 
   function clear() {
+    for (const item of items) item.mesh.parent?.remove(item.mesh);
     items.length = 0;
   }
 
   return { fall, update, clear, items };
 }
 
-/* -------------------------------- 파쇄 공간 -------------------------------- */
+function createFx(THREE, parent) {
+  const sparks = createSparks(THREE, parent);
+  const debris = createDebrisField(THREE, parent);
+  const flashLight = new THREE.PointLight(0xffb478, 0, 8, 2);
+  parent.add(flashLight);
+  const animations = [];
+  let shakeAmount = 0;
 
-function buildShell(THREE, scene) {
-  const group = new THREE.Group();
-  const floor = new THREE.Mesh(
-    new THREE.PlaneGeometry(28, 28),
-    new THREE.MeshStandardMaterial({ map: floorTexture(THREE), color: 0xb6bec4, roughness: 0.66, metalness: 0.22 }),
-  );
-  floor.rotation.x = -Math.PI / 2;
-  floor.receiveShadow = true;
-  group.add(floor);
-
-  const walls = new THREE.MeshStandardMaterial({ map: wallTexture(THREE), color: 0x9aa3a9, roughness: 0.85, metalness: 0.16 });
-  // 카메라가 +z에서 -z를 보므로 뒤쪽 벽은 -z에 둔다.
-  const back = new THREE.Mesh(new THREE.PlaneGeometry(28, 8), walls);
-  back.position.set(0, 4, -6.4);
-  group.add(back);
-  for (const side of [-1, 1]) {
-    const wall = new THREE.Mesh(new THREE.PlaneGeometry(18, 8), walls);
-    wall.position.set(side * 7.2, 4, 0);
-    wall.rotation.y = side > 0 ? -Math.PI / 2 : Math.PI / 2;
-    group.add(wall);
-  }
-  const ceiling = new THREE.Mesh(
-    new THREE.PlaneGeometry(28, 18),
-    new THREE.MeshStandardMaterial({ color: 0x242a2e, roughness: 0.95, metalness: 0.1 }),
-  );
-  ceiling.rotation.x = Math.PI / 2;
-  ceiling.position.set(0, 4.5, 0);
-  group.add(ceiling);
-
-  // 위험 표시 테두리 — 파쇄 구역을 바닥에 그린다.
-  const hazard = new THREE.MeshBasicMaterial({ map: hazardTexture(THREE), toneMapped: false, transparent: true, opacity: 0.42 });
-  for (const def of [
-    { w: 6.0, h: 0.3, x: 0, z: 2.05, r: 0 },
-    { w: 6.0, h: 0.3, x: 0, z: -1.75, r: 0 },
-    { w: 3.8, h: 0.3, x: -2.84, z: 0.15, r: Math.PI / 2 },
-    { w: 3.8, h: 0.3, x: 2.84, z: 0.15, r: Math.PI / 2 },
-  ]) {
-    const strip = new THREE.Mesh(new THREE.PlaneGeometry(def.w, def.h), hazard);
-    strip.rotation.set(-Math.PI / 2, 0, def.r);
-    strip.position.set(def.x, 0.012, def.z);
-    group.add(strip);
-  }
-
-  // 천장 조명
-  const lampHousing = new THREE.MeshStandardMaterial({ color: 0x2f383e, roughness: 0.6, metalness: 0.5 });
-  for (const def of [{ x: -2.1, z: -3.0 }, { x: 2.1, z: -4.2 }]) {
-    box(group, THREE, 2.2, 0.18, 0.46, lampHousing, def.x, 4.28, def.z, { cast: false });
-    const bar = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.05, 0.3), new THREE.MeshBasicMaterial({ color: 0xa9bccb, toneMapped: false }));
-    bar.position.set(def.x, 4.18, def.z);
-    group.add(bar);
-  }
-
-  const sign = labelSprite(THREE, '파쇄장 · SMASH ZONE', { color: '#ffe3c6', edge: 'rgba(255,170,110,0.8)', width: 420, height: 84 });
-  sign.scale.set(2.3, 0.46, 1);
-  sign.position.set(0, 3.5, -6.1);
-  group.add(sign);
-
-  // 바닥 잡동사니 — 빈 파쇄장이 허전하지 않게.
-  const wood = new THREE.MeshStandardMaterial({ color: 0x6b5236, roughness: 0.85, metalness: 0.05 });
-  const steel = new THREE.MeshStandardMaterial({ color: 0x5d6770, roughness: 0.55, metalness: 0.6, envMapIntensity: 1.1 });
-  for (const def of [{ x: -1.75, z: -1.3, r: 0.3 }, { x: 2.0, z: -1.6, r: -0.5 }]) {
-    const pallet = new THREE.Group();
-    pallet.position.set(def.x, 0, def.z);
-    pallet.rotation.y = def.r;
-    for (let i = 0; i < 3; i++) box(pallet, THREE, 1.0, 0.05, 0.14, wood, 0, 0.11, -0.32 + i * 0.32, { cast: false });
-    for (let i = 0; i < 2; i++) box(pallet, THREE, 0.1, 0.1, 0.86, wood, -0.35 + i * 0.7, 0.05, 0, { cast: false });
-    group.add(pallet);
-  }
-  const drum = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 0.86, 16), steel);
-  drum.position.set(2.35, 0.43, 0.6);
-  drum.castShadow = true;
-  group.add(drum);
-  for (let i = 0; i < 9; i++) {
-    const bit = box(group, THREE, 0.08 + Math.random() * 0.22, 0.05 + Math.random() * 0.06, 0.1 + Math.random() * 0.24, i % 3 === 0 ? wood : steel,
-      (Math.random() - 0.5) * 4.6, 0.04, -1.6 + Math.random() * 3.4, { cast: false });
-    bit.rotation.y = Math.random() * 3;
-  }
-
-  scene.add(group);
-  return group;
-}
-
-function buildLights(THREE, scene) {
-  scene.add(new THREE.HemisphereLight(0xdcecf7, 0x2a2420, 1.5));
-  scene.add(new THREE.AmbientLight(0x46565f, 0.8));
-  const key = new THREE.DirectionalLight(0xeef8ff, 2.0);
-  key.position.set(4.5, 7.5, 5.5);
-  key.castShadow = true;
-  key.shadow.mapSize.set(1024, 1024);
-  key.shadow.camera.left = -6;
-  key.shadow.camera.right = 6;
-  key.shadow.camera.top = 6;
-  key.shadow.camera.bottom = -6;
-  key.shadow.camera.near = 0.5;
-  key.shadow.camera.far = 28;
-  key.shadow.bias = -0.0009;
-  key.shadow.normalBias = 0.02;
-  scene.add(key);
-  const warm = new THREE.PointLight(0xffc890, 22, 11, 2);
-  warm.position.set(-2.8, 2.6, 3.0);
-  scene.add(warm);
-  const cool = new THREE.PointLight(0xa8dcff, 20, 11, 2);
-  cool.position.set(2.8, 2.4, 3.2);
-  scene.add(cool);
-  const rim = new THREE.PointLight(0xbfe4ff, 14, 10, 2);
-  rim.position.set(0, 3.4, -2.2);
-  scene.add(rim);
-  return { key, warm, cool, rim };
-}
-
-/* ------------------------------ 아이렌 · 랙 ------------------------------ */
-
-function buildIrenRack(ctx) {
-  const { THREE, sparks, debris } = ctx;
-  const group = new THREE.Group();
-  group.position.set(0.42, 0, -0.42);
-  group.rotation.y = 0.32;
-
-  const metal = new THREE.MeshStandardMaterial({ color: 0x5c6870, roughness: 0.42, metalness: 0.55, envMapIntensity: 1.3 });
-  const trim = new THREE.MeshStandardMaterial({ color: 0x2b343a, roughness: 0.45, metalness: 0.7, envMapIntensity: 1.1 });
-  const unitMat = new THREE.MeshStandardMaterial({ color: 0x1b2329, roughness: 0.55, metalness: 0.5 });
-
-  const body = box(group, THREE, 1.06, 2.2, 0.04, new THREE.MeshStandardMaterial({ color: 0x2d353b, roughness: 0.8, metalness: 0.3 }), 0, 1.1, -0.44, { segments: [3, 6, 1] });
-  const bodyDent = makeDentable(body, { radius: 0.34, depth: 0.05 });
-  const sideL = box(group, THREE, 0.05, 2.2, 0.92, metal, -0.5, 1.1, 0, { segments: [1, 8, 4] });
-  const sideR = box(group, THREE, 0.05, 2.2, 0.92, metal, 0.5, 1.1, 0, { segments: [1, 8, 4] });
-  const sideDentL = makeDentable(sideL, { radius: 0.3, depth: 0.045 });
-  const sideDentR = makeDentable(sideR, { radius: 0.3, depth: 0.045 });
-  box(group, THREE, 1.12, 0.09, 0.98, trim, 0, 0.045, 0);
-  box(group, THREE, 1.12, 0.08, 0.98, trim, 0, 2.18, 0);
-  // 앞면 프레임 — 문이 떨어져 나가도 랙 모양이 남는다.
-  box(group, THREE, 0.07, 2.2, 0.07, trim, -0.5, 1.1, 0.44);
-  box(group, THREE, 0.07, 2.2, 0.07, trim, 0.5, 1.1, 0.44);
-  box(group, THREE, 1.06, 0.07, 0.07, trim, 0, 2.15, 0.44);
-  box(group, THREE, 1.06, 0.07, 0.07, trim, 0, 0.08, 0.44);
-
-  // 문이 떨어졌을 때 드러나는 내부 유닛
-  const interior = new THREE.Group();
-  for (const railX of [-0.38, 0.38]) box(interior, THREE, 0.04, 1.9, 0.04, trim, railX, 1.1, 0.24, { cast: false });
-  for (let i = 0; i < 9; i++) {
-    box(interior, THREE, 0.8, 0.13, 0.68, unitMat, 0, 0.32 + i * 0.2, -0.06, { cast: false });
-    const led = box(interior, THREE, 0.03, 0.03, 0.06, new THREE.MeshBasicMaterial({ color: 0x62e6ff, toneMapped: false }), 0.31, 0.32 + i * 0.2, 0.29, { cast: false });
-    led.material.color.setHSL(0.5 + Math.random() * 0.12, 0.9, 0.6);
-  }
-  group.add(interior);
-
-  // 팬 3개 — 마지막에 와르르 떨어질 부품
-  const fans = [];
-  const fanMat = new THREE.MeshStandardMaterial({ color: 0x6f7d86, roughness: 0.6, metalness: 0.5 });
-  for (let i = 0; i < 3; i++) {
-    const fan = new THREE.Group();
-    fan.position.set(0, 0.78 + i * 0.44, -0.06);
-    fan.visible = false;
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.17, 0.03, 8, 22), trim);
-    const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.06, 12), fanMat);
-    hub.rotation.x = Math.PI / 2;
-    fan.add(ring, hub);
-    const blades = new THREE.Group();
-    for (let b = 0; b < 5; b++) {
-      const blade = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.02, 0.06), fanMat);
-      blade.position.set(0.08, 0, 0);
-      blade.rotation.y = 0.5;
-      blade.rotation.z = 0.2;
-      const pivot = new THREE.Group();
-      pivot.rotation.z = (b / 5) * Math.PI * 2;
-      pivot.add(blade);
-      blades.add(pivot);
-    }
-    fan.add(blades);
-    fan.userData.blades = blades;
-    group.add(fan);
-    fans.push(fan);
-  }
-
-  // 손상 입는 랙 문
-  const doorSurface = canvasTexture(THREE, 256, 512, (ctx2, w, h) => {
-    ctx2.fillStyle = '#46545e';
-    ctx2.fillRect(0, 0, w, h);
-    ctx2.fillStyle = 'rgba(0,0,0,0.42)';
-    for (let y = 6; y < h; y += 14) {
-      for (let x = 6; x < w; x += 14) {
-        ctx2.beginPath();
-        ctx2.arc(x, y, 2.6, 0, Math.PI * 2);
-        ctx2.fill();
+  return {
+    sparks,
+    debris,
+    burst(point, normal, count, color, power) { sparks.burst(point, normal, count, color, power); },
+    flash(point, power = 1) {
+      flashLight.position.copy(point);
+      flashLight.intensity = Math.max(flashLight.intensity, 26 * power);
+    },
+    shake(amount) { shakeAmount = Math.max(shakeAmount, amount); },
+    shakeAmount: () => shakeAmount,
+    animate(duration, step, done) { animations.push({ t: 0, duration, step, done }); },
+    update(dt) {
+      sparks.update(dt);
+      debris.update(dt);
+      if (flashLight.intensity > 0) {
+        flashLight.intensity = Math.max(0, flashLight.intensity - dt * 120);
       }
-    }
-    ctx2.strokeStyle = 'rgba(190,228,240,0.4)';
-    ctx2.lineWidth = 4;
-    ctx2.strokeRect(4, 4, w - 8, h - 8);
-    grunge(ctx2, w, h, 400, 0.18);
+      shakeAmount = Math.max(0, shakeAmount - dt * 2.4);
+      for (let i = animations.length - 1; i >= 0; i -= 1) {
+        const animation = animations[i];
+        animation.t += dt;
+        const progress = Math.min(1, animation.t / animation.duration);
+        animation.step(progress);
+        if (progress >= 1) {
+          animations.splice(i, 1);
+          animation.done?.();
+        }
+      }
+    },
+    clear() {
+      sparks.clear();
+      debris.clear();
+      animations.length = 0;
+      flashLight.intensity = 0;
+      shakeAmount = 0;
+    },
+    get flashes() { return animations.length; },
+  };
+}
+
+/* ----------------------------- 찌그러짐 · 금 ----------------------------- */
+
+// 면이 넓은 메시를 맞은 자리 기준으로 움푹 눌러 넣는다.
+function makeDentable(mesh, { radius = 0.3, depth = 0.045 } = {}) {
+  const geometry = mesh.geometry;
+  const rest = Float32Array.from(geometry.attributes.position.array);
+  const normals = Float32Array.from(geometry.attributes.normal.array);
+  return {
+    mesh,
+    dent(localPoint, amount = depth, r = radius) {
+      const position = geometry.attributes.position;
+      const array = position.array;
+      for (let i = 0; i < position.count; i += 1) {
+        const x = array[i * 3];
+        const y = array[i * 3 + 1];
+        const z = array[i * 3 + 2];
+        const distance = Math.hypot(x - localPoint.x, y - localPoint.y, z - localPoint.z);
+        if (distance >= r) continue;
+        const weight = Math.pow(1 - distance / r, 2);
+        array[i * 3] -= normals[i * 3] * amount * weight;
+        array[i * 3 + 1] -= normals[i * 3 + 1] * amount * weight;
+        array[i * 3 + 2] -= normals[i * 3 + 2] * amount * weight;
+      }
+      position.needsUpdate = true;
+      geometry.computeVertexNormals();
+      geometry.computeBoundingSphere();
+    },
+    reset() {
+      geometry.attributes.position.array.set(rest);
+      geometry.attributes.position.needsUpdate = true;
+      geometry.computeVertexNormals();
+      geometry.computeBoundingSphere();
+    },
+  };
+}
+
+function dentTexture(THREE) {
+  return canvasTexture(THREE, 128, 128, (ctx, w, h) => {
+    const gradient = ctx.createRadialGradient(w * 0.5, h * 0.52, 2, w * 0.5, h * 0.5, w / 2);
+    gradient.addColorStop(0, 'rgba(6,9,12,0.6)');
+    gradient.addColorStop(0.42, 'rgba(10,14,18,0.46)');
+    gradient.addColorStop(0.72, 'rgba(24,30,36,0.22)');
+    gradient.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = gradient;
+    ctx.beginPath();
+    ctx.arc(w / 2, h / 2, w / 2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(214,232,244,0.22)';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.arc(w / 2, h * 0.5, w * 0.31, Math.PI * 0.12, Math.PI * 0.62);
+    ctx.stroke();
   }, { clamp: true });
-  const door = new THREE.Mesh(
-    new THREE.PlaneGeometry(0.88, 1.86, 14, 26),
-    new THREE.MeshStandardMaterial({ map: doorSurface, color: 0xd2dee4, roughness: 0.42, metalness: 0.42, envMapIntensity: 1.4, side: THREE.DoubleSide }),
+}
+
+function crackTexture(THREE, seed = 0) {
+  return canvasTexture(THREE, 160, 160, (ctx, w, h) => {
+    ctx.clearRect(0, 0, w, h);
+    const x0 = w / 2 + rnd(-8, 8);
+    const y0 = h / 2 + rnd(-8, 8);
+    ctx.lineCap = 'round';
+    ctx.shadowColor = 'rgba(200,245,255,0.9)';
+    ctx.shadowBlur = 4;
+    const arms = 6 + Math.floor(Math.random() * 4);
+    for (let i = 0; i < arms; i += 1) {
+      let angle = (i / arms) * Math.PI * 2 + rnd(-0.2, 0.2) + seed;
+      let x = x0;
+      let y = y0;
+      const reach = w * (0.26 + Math.random() * 0.22);
+      let travelled = 0;
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      while (travelled < reach) {
+        const step = w * (0.03 + Math.random() * 0.04);
+        angle += rnd(-0.42, 0.42);
+        x += Math.cos(angle) * step;
+        y += Math.sin(angle) * step;
+        travelled += step;
+        ctx.lineWidth = Math.max(0.6, 2.2 * (1 - travelled / reach));
+        ctx.strokeStyle = `rgba(236,252,255,${0.5 + Math.random() * 0.45})`;
+        ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+    }
+    ctx.fillStyle = 'rgba(10,16,20,0.42)';
+    ctx.beginPath();
+    ctx.arc(x0, y0, w * 0.06, 0, Math.PI * 2);
+    ctx.fill();
+  }, { clamp: true });
+}
+
+function surfaceDecal(THREE, parent, texture, point, normal, size) {
+  const mesh = new THREE.Mesh(
+    new THREE.PlaneGeometry(size, size),
+    new THREE.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false, toneMapped: false, opacity: 0.9 }),
   );
-  door.position.set(0, 1.12, 0.475);
+  mesh.position.copy(point).addScaledVector(normal, 0.012);
+  mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), normal.clone().normalize());
+  mesh.rotateZ(Math.random() * Math.PI * 2);
+  mesh.renderOrder = 3;
+  parent.add(mesh);
+  return mesh;
+}
+
+/* ------------------------------- 물건 만들기 ------------------------------- */
+
+function base(kind, label, threshold, style) {
+  return { kind, label, threshold, style };
+}
+
+function buildRack(THREE, M, opts = {}) {
+  const group = new THREE.Group();
+  const bodyMat = new THREE.MeshStandardMaterial({ color: opts.color ?? 0x44515b, roughness: 0.5, metalness: 0.52, envMapIntensity: 1.3 });
+  const door = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.9, 1.92, 12, 20),
+    new THREE.MeshStandardMaterial({
+      map: canvasTexture(THREE, 256, 512, (ctx, w, h) => {
+        ctx.fillStyle = opts.door ?? '#46545e';
+        ctx.fillRect(0, 0, w, h);
+        ctx.fillStyle = 'rgba(0,0,0,0.45)';
+        for (let y = 6; y < h; y += 14) for (let x = 6; x < w; x += 14) {
+          ctx.beginPath(); ctx.arc(x, y, 2.6, 0, Math.PI * 2); ctx.fill();
+        }
+        ctx.strokeStyle = 'rgba(190,228,240,0.35)';
+        ctx.lineWidth = 4;
+        ctx.strokeRect(4, 4, w - 8, h - 8);
+        grunge(ctx, w, h, 320, 0.16);
+      }, { clamp: true }),
+      color: 0xd2dee4, roughness: 0.45, metalness: 0.45, envMapIntensity: 1.4, side: THREE.DoubleSide,
+    }),
+  );
+  door.position.set(0, 1.12, 0.42);
   door.castShadow = true;
   group.add(door);
-  const doorDent = makeDentable(door, { radius: 0.3, depth: 0.055 });
-
-  const threshold = 9;
-  let hits = 0;
-  let broken = false;
-
-  function hit(point, normal, mesh, uv) {
-    if (broken) return { sound: 'none' };
-    hits += 1;
-    if (mesh === door) doorDent.dent(door.worldToLocal(point.clone()), 0.05 + Math.random() * 0.02, 0.28);
-    else if (mesh === sideL) sideDentL.dent(sideL.worldToLocal(point.clone()), 0.04, 0.3);
-    else if (mesh === sideR) sideDentR.dent(sideR.worldToLocal(point.clone()), 0.04, 0.3);
-    else bodyDent.dent(body.worldToLocal(point.clone()), 0.03, 0.3);
-    sparks.burst(point, normal, 10, [1, 0.72, 0.32]);
-    sfx.smashMetal();
-    if (hits >= threshold) {
-      broken = true;
-      breakApart(point, normal);
-      return { sound: 'break' };
-    }
-    return { sound: 'hit' };
+  meshBox(THREE, group, 1.06, 2.24, 0.86, bodyMat, 0, 1.12, -0.02, { segments: [3, 6, 2] });
+  meshBox(THREE, group, 1.12, 0.08, 0.94, M.steelDark, 0, 0.05, 0);
+  meshBox(THREE, group, 1.12, 0.07, 0.94, M.steelDark, 0, 2.22, 0);
+  const led = meshBox(THREE, group, 0.03, 0.5, 0.02, M.accentMat, 0.47, 1.5, 0.44, { cast: false });
+  led.material = M.accentMat;
+  for (let i = 0; i < 5; i += 1) {
+    meshBox(THREE, group, 0.6, 0.02, 0.02, new THREE.MeshBasicMaterial({ color: 0x6ff0d7, toneMapped: false }), 0, 0.5 + i * 0.3, 0.445, { cast: false });
   }
-
-  function breakApart(point, normal) {
-    // 문이 앞으로 떨어지고, 팬·부품이 와르르
-    const forward = new THREE.Vector3();
-    group.getWorldDirection(forward);
-    debris.fall(door, {
-      velocity: [forward.x * 0.9, 0.6, forward.z * 0.9],
-      spin: [1.6, Math.random() - 0.5, 2.4],
-      radius: 0.42,
-    });
-    for (const fan of fans) {
-      fan.visible = true;
-      fan.userData.spin = 14;
-    }
-    ctx.animate(0.36, progress => {
-      for (const fan of fans) fan.rotation.z = progress * 9;
-    }, () => {
-      for (const fan of fans) {
-        debris.fall(fan, {
-          velocity: [forward.x * (0.5 + Math.random() * 0.7), 0.4 + Math.random() * 0.5, forward.z * (0.3 + Math.random() * 0.6)],
-          spin: [Math.random() * 3, Math.random() * 3, Math.random() * 3],
-          radius: 0.18,
-        });
-        sparks.burst(fan.position.clone(), new THREE.Vector3(0, 1, 0), 8, [1, 0.78, 0.4]);
-      }
-      for (let i = 0; i < 10; i++) {
-        const part = box(ctx.root, THREE, 0.1 + Math.random() * 0.2, 0.06 + Math.random() * 0.08, 0.16 + Math.random() * 0.2, unitMat,
-          group.position.x + (Math.random() - 0.5) * 0.5, 0.6 + Math.random() * 1.0, group.position.z + 0.35);
-        debris.fall(part, {
-          velocity: [(Math.random() - 0.5) * 1.8 + forward.x * 0.5, 0.5 + Math.random(), Math.random() * 1.6],
-          spin: [Math.random() * 6 - 3, Math.random() * 6 - 3, Math.random() * 6 - 3],
-          radius: 0.1,
-        });
-      }
-      sparks.burst(new THREE.Vector3(group.position.x, 1.2, group.position.z + 0.4), new THREE.Vector3(0, 1, 0), 40, [1, 0.68, 0.28]);
-      sfx.smashMetalBreak();
-      ctx.flash(new THREE.Vector3(group.position.x, 1.3, group.position.z + 0.5), 1);
-      ctx.shake(0.55);
-    });
-  }
-
-  ctx.root.add(group);
+  const dentables = [makeDentable(door, { radius: 0.3, depth: 0.055 }), makeDentable(group.children[1], { radius: 0.32, depth: 0.04 })];
   return {
-    key: 'rack',
-    label: '폐서버 랙',
+    ...base('metal', opts.label ?? '서버 랙', opts.threshold ?? 4, 'topple'),
     group,
-    hitMeshes: [door, sideL, sideR],
-    threshold,
-    value: () => hits,
-    hit,
-    broken: () => broken,
+    hitMeshes: [door, group.children[1]],
+    dentables,
+    panels: [door],
+    size: { w: 1.15, d: 0.95, h: 2.3 },
   };
 }
 
-/* ----------------------------- 아이렌 · 모니터 ----------------------------- */
-
-function buildIrenMonitor(ctx) {
-  const { THREE, sparks, debris } = ctx;
+function buildMonitor(THREE, M, opts = {}) {
   const group = new THREE.Group();
-  group.position.set(-0.62, 0.74, 0.32);
-  group.rotation.y = 0.46;
-
-  const plastic = new THREE.MeshStandardMaterial({ color: 0xc3bba4, roughness: 0.68, metalness: 0.12 });
-  const dark = new THREE.MeshStandardMaterial({ color: 0x2b3136, roughness: 0.58, metalness: 0.35 });
-
-  const body = box(group, THREE, 1.02, 0.8, 0.82, plastic, 0, 0, 0, { segments: [6, 5, 5] });
-  const bodyDent = makeDentable(body, { radius: 0.34, depth: 0.05 });
-
-  const face = crackSurface(THREE, 512, (ctx2, w, h) => {
-    const gradient = ctx2.createLinearGradient(0, 0, 0, h);
-    gradient.addColorStop(0, '#0d2b33');
-    gradient.addColorStop(1, '#061418');
-    ctx2.fillStyle = gradient;
-    ctx2.fillRect(0, 0, w, h);
-    ctx2.fillStyle = 'rgba(150,240,255,0.16)';
-    ctx2.font = 'bold 34px system-ui, sans-serif';
-    ctx2.fillText('RACK 04 · OFFLINE', 26, 150);
-    ctx2.fillStyle = 'rgba(255,120,90,0.55)';
-    ctx2.font = 'bold 26px system-ui, sans-serif';
-    ctx2.fillText('NO SIGNAL', 26, 300);
-    for (let y = 0; y < h; y += 4) {
-      ctx2.fillStyle = 'rgba(0,0,0,0.18)';
-      ctx2.fillRect(0, y, w, 1.4);
-    }
-  });
+  const shell = new THREE.MeshStandardMaterial({ color: 0x20262b, roughness: 0.58, metalness: 0.35 });
+  const stand = meshCylinder(THREE, group, 0.05, 0.07, 0.22, M.steelDark, 0, 0.11, 0);
+  meshCylinder(THREE, group, 0.22, 0.24, 0.03, M.steelDark, 0, 0.015, 0);
+  const bezel = meshBox(THREE, group, 0.76, 0.48, 0.06, shell, 0, 0.44, 0, { segments: [3, 3, 1] });
   const screen = new THREE.Mesh(
-    new THREE.PlaneGeometry(0.82, 0.6),
-    new THREE.MeshBasicMaterial({ map: face.texture, toneMapped: false }),
+    new THREE.PlaneGeometry(0.69, 0.4),
+    new THREE.MeshBasicMaterial({ map: screenTexture(THREE, M.screenTint), toneMapped: false }),
   );
-  screen.position.set(0, 0.02, 0.412);
+  screen.position.set(0, 0.44, 0.033);
   group.add(screen);
-
-  // 받침대
-  const stand = new THREE.Group();
-  stand.position.set(0, -0.69, -0.02);
-  box(stand, THREE, 0.26, 0.5, 0.26, dark, 0, 0.25, 0);
-  box(stand, THREE, 0.68, 0.06, 0.52, dark, 0, -0.02, 0);
-  group.add(stand);
-
-  const threshold = 6;
-  let hits = 0;
-  let broken = false;
-
-  function hit(point, normal, mesh, uv) {
-    if (broken) return { sound: 'none' };
-    hits += 1;
-    if (mesh === screen && uv) {
-      face.crack(uv.x, uv.y, { lines: 4, spread: 0.34 });
-      sfx.smashGlass();
-    } else {
-      bodyDent.dent(body.worldToLocal(point.clone()), 0.045, 0.3);
-      sparks.burst(point, normal, 10, [1, 0.72, 0.36]);
-      sfx.smashMetal();
-    }
-    if (hits >= threshold) {
-      broken = true;
-      debris.fall(screen, { velocity: [0, 0.35, 0.5], spin: [2.4, 1.2, 1.8], radius: 0.2 });
-      // 모니터는 뒤로 쓰러진다.
-      ctx.animate(0.75, progress => {
-        group.rotation.x = -progress * 1.15;
-        group.position.y = 0.74 - progress * 0.2;
-      });
-      sfx.smashMetalBreak();
-      ctx.flash(point, 0.8);
-      ctx.shake(0.42);
-      return { sound: 'break' };
-    }
-    return { sound: 'hit' };
-  }
-
-  ctx.root.add(group);
   return {
-    key: 'monitor',
-    label: '모니터',
+    ...base('glass', opts.label ?? '모니터', opts.threshold ?? 4, 'shatter'),
     group,
-    hitMeshes: [screen, body],
-    threshold,
-    value: () => hits,
-    hit,
-    broken: () => broken,
+    hitMeshes: [screen, bezel, stand],
+    dentables: [makeDentable(bezel, { radius: 0.22, depth: 0.03 })],
+    panels: [screen],
+    size: { w: 0.8, d: 0.35, h: 0.72 },
   };
 }
 
-/* ------------------------------ SOXL · 웨이퍼 ------------------------------ */
-
-function buildWafer(ctx) {
-  const { THREE, sparks, debris } = ctx;
+function buildDesk(THREE, M, opts = {}) {
   const group = new THREE.Group();
-  group.position.set(0.34, 0.98, -0.3);
-  group.rotation.set(-0.1, -0.16, 0.05);
+  const topMat = new THREE.MeshStandardMaterial({ map: woodTexture(THREE, opts.wood ?? '#6d5334'), color: 0xd8c4a8, roughness: 0.7, metalness: 0.05 });
+  const top = meshBox(THREE, group, 1.8, 0.07, 0.82, topMat, 0, 0.74, 0, { segments: [4, 1, 2] });
+  for (const sx of [-0.78, 0.78]) {
+    for (const sz of [-0.32, 0.32]) meshBox(THREE, group, 0.06, 0.72, 0.06, M.steelDark, sx, 0.36, sz);
+  }
+  meshBox(THREE, group, 1.5, 0.3, 0.06, M.steel, 0, 0.55, -0.34);
+  meshBox(THREE, group, 0.4, 0.12, 0.3, M.dark, 0.5, 0.83, 0.1);
+  return {
+    ...base('wood', opts.label ?? '책상', opts.threshold ?? 5, 'collapse'),
+    group,
+    hitMeshes: [top],
+    dentables: [makeDentable(top, { radius: 0.32, depth: 0.05 })],
+    size: { w: 1.85, d: 0.85, h: 0.8 },
+  };
+}
 
-  const face = crackSurface(THREE, 512, (ctx2, w, h) => {
-    ctx2.fillStyle = '#6f7d8a';
-    ctx2.fillRect(0, 0, w, h);
-    const sheen = ctx2.createRadialGradient(w * 0.38, h * 0.32, 10, w * 0.5, h * 0.5, w * 0.68);
-    sheen.addColorStop(0, 'rgba(226,240,250,0.92)');
-    sheen.addColorStop(0.42, 'rgba(150,178,200,0.72)');
-    sheen.addColorStop(1, 'rgba(64,78,92,0.95)');
-    ctx2.fillStyle = sheen;
-    ctx2.fillRect(0, 0, w, h);
-    ctx2.strokeStyle = 'rgba(60,80,100,0.34)';
-    ctx2.lineWidth = 1;
-    for (let i = 8; i < w; i += 22) {
-      ctx2.beginPath(); ctx2.moveTo(i, 0); ctx2.lineTo(i, h); ctx2.stroke();
-      ctx2.beginPath(); ctx2.moveTo(0, i); ctx2.lineTo(w, i); ctx2.stroke();
-    }
-    // 웨이퍼 노치
-    ctx2.fillStyle = '#12171c';
-    ctx2.beginPath();
-    ctx2.moveTo(w / 2 - 14, 0);
-    ctx2.lineTo(w / 2 + 14, 0);
-    ctx2.lineTo(w / 2, 22);
-    ctx2.closePath();
-    ctx2.fill();
-    const rainbow = ctx2.createLinearGradient(0, h * 0.35, w, h * 0.8);
-    rainbow.addColorStop(0, 'rgba(150,120,255,0.14)');
-    rainbow.addColorStop(0.5, 'rgba(90,220,255,0.16)');
-    rainbow.addColorStop(1, 'rgba(255,160,220,0.14)');
-    ctx2.fillStyle = rainbow;
-    ctx2.fillRect(0, 0, w, h);
+function buildChair(THREE, M, opts = {}) {
+  const group = new THREE.Group();
+  const fabric = new THREE.MeshStandardMaterial({ color: opts.color ?? 0x3f4a52, roughness: 0.9, metalness: 0.1 });
+  const seat = meshBox(THREE, group, 0.5, 0.1, 0.5, fabric, 0, 0.47, 0, { segments: [2, 1, 2] });
+  const back = meshBox(THREE, group, 0.48, 0.52, 0.08, fabric, 0, 0.78, -0.22, { segments: [2, 2, 1] });
+  meshCylinder(THREE, group, 0.04, 0.05, 0.36, M.steel, 0, 0.28, 0);
+  for (let i = 0; i < 5; i += 1) {
+    const angle = (i / 5) * Math.PI * 2;
+    const foot = meshBox(THREE, group, 0.28, 0.045, 0.06, M.steelDark, Math.cos(angle) * 0.14, 0.05, Math.sin(angle) * 0.14);
+    foot.rotation.y = -angle;
+  }
+  return {
+    ...base('metal', opts.label ?? '의자', opts.threshold ?? 4, 'topple'),
+    group,
+    hitMeshes: [seat, back],
+    dentables: [makeDentable(seat, { radius: 0.2, depth: 0.03 }), makeDentable(back, { radius: 0.2, depth: 0.035 })],
+    size: { w: 0.6, d: 0.6, h: 1.0 },
+  };
+}
+
+function buildCabinet(THREE, M, opts = {}) {
+  const group = new THREE.Group();
+  const front = new THREE.Mesh(
+    new THREE.BoxGeometry(0.92, 1.66, 0.06, 3, 6, 1),
+    new THREE.MeshStandardMaterial({ color: opts.color ?? 0x59646c, roughness: 0.45, metalness: 0.6 }),
+  );
+  front.position.set(0, 0.84, 0.26);
+  group.add(front);
+  meshBox(THREE, group, 0.94, 1.7, 0.5, M.steelDark, 0, 0.85, 0);
+  for (let i = 0; i < 4; i += 1) {
+    meshBox(THREE, group, 0.3, 0.035, 0.035, M.steel, 0, 0.32 + i * 0.4, 0.3);
+    meshBox(THREE, group, 0.86, 0.012, 0.008, M.dark, 0, 0.53 + i * 0.4, 0.295, { cast: false });
+  }
+  return {
+    ...base('metal', opts.label ?? '캐비닛', opts.threshold ?? 5, 'topple'),
+    group,
+    hitMeshes: [front],
+    dentables: [makeDentable(front, { radius: 0.26, depth: 0.045 })],
+    size: { w: 0.98, d: 0.58, h: 1.72 },
+  };
+}
+
+function buildCrate(THREE, M, opts = {}) {
+  const group = new THREE.Group();
+  const tall = opts.tall ?? 0.62;
+  const side = new THREE.MeshStandardMaterial({
+    map: opts.cardboard ? null : woodTexture(THREE, opts.wood ?? '#7a5b38'),
+    color: opts.cardboard ? 0xc3a074 : 0xd6bfa0, roughness: 0.88, metalness: 0.04,
   });
-
-  const disc = new THREE.Mesh(
-    new THREE.CircleGeometry(0.6, 60),
-    new THREE.MeshStandardMaterial({ map: face.texture, color: 0xf2f8fd, roughness: 0.24, metalness: 0.55, envMapIntensity: 1.1, side: THREE.DoubleSide }),
-  );
-  group.add(disc);
-
-  const rim = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.6, 0.6, 0.035, 60, 1, true),
-    new THREE.MeshStandardMaterial({ color: 0xa8b8c6, roughness: 0.22, metalness: 0.9, envMapIntensity: 1.3 }),
-  );
-  rim.rotation.x = Math.PI / 2;
-  group.add(rim);
-  const edge = new THREE.Mesh(
-    new THREE.TorusGeometry(0.602, 0.012, 6, 64),
-    new THREE.MeshStandardMaterial({ color: 0xe6f2fa, roughness: 0.3, metalness: 0.85, envMapIntensity: 1.2 }),
-  );
-  group.add(edge);
-
-  // 웨이퍼 받침
-  const holder = new THREE.Group();
-  holder.position.set(0, -0.98, 0);
-  box(holder, THREE, 0.5, 0.06, 0.34, new THREE.MeshStandardMaterial({ color: 0x2a2f36, roughness: 0.6, metalness: 0.5 }), 0, 0.03, 0);
-  box(holder, THREE, 0.07, 0.62, 0.07, new THREE.MeshStandardMaterial({ color: 0x39424a, roughness: 0.5, metalness: 0.7 }), -0.3, 0.34, 0);
-  box(holder, THREE, 0.07, 0.62, 0.07, new THREE.MeshStandardMaterial({ color: 0x39424a, roughness: 0.5, metalness: 0.7 }), 0.3, 0.34, 0);
-  group.add(holder);
-
-  const threshold = 8;
-  let hits = 0;
-  let broken = false;
-
-  const shardGeo = [];
-  for (let i = 0; i < 4; i++) {
-    const shape = new THREE.Shape();
-    shape.moveTo(0, 0);
-    shape.lineTo(0.22 + Math.random() * 0.1, 0.05 + Math.random() * 0.08);
-    shape.lineTo(0.16 + Math.random() * 0.08, 0.26 + Math.random() * 0.1);
-    shape.closePath();
-    shardGeo.push(new THREE.ExtrudeGeometry(shape, { depth: 0.014, bevelEnabled: false }));
+  const body = meshBox(THREE, group, 0.72, tall, 0.62, side, 0, tall / 2, 0, { segments: [2, 2, 2] });
+  const band = meshBox(THREE, group, 0.75, 0.05, 0.65, M.steelDark, 0, tall * 0.62, 0, { cast: false });
+  if (!opts.cardboard) {
+    meshBox(THREE, group, 0.06, tall, 0.06, M.woodDark, -0.34, tall / 2, 0.3);
+    meshBox(THREE, group, 0.06, tall, 0.06, M.woodDark, 0.34, tall / 2, 0.3);
   }
-  const shardMat = new THREE.MeshStandardMaterial({ color: 0xd9e6ef, roughness: 0.12, metalness: 0.95, transparent: true, opacity: 0.92, side: THREE.DoubleSide });
-
-  function hit(point, normal, mesh, uv) {
-    if (broken) return { sound: 'none' };
-    hits += 1;
-    const u = uv ? uv.x : 0.5 + Math.random() * 0.2;
-    const v = uv ? uv.y : 0.5 + Math.random() * 0.2;
-    face.crack(u, v, { lines: 6, spread: 0.42 });
-    sparks.burst(point, normal, 8, [0.82, 0.96, 1]);
-    sfx.smashSilicon();
-    if (hits >= threshold) {
-      broken = true;
-      shatter(point, normal);
-      return { sound: 'break' };
-    }
-    return { sound: 'hit' };
-  }
-
-  function shatter(point, normal) {
-    disc.visible = false;
-    rim.visible = false;
-    edge.visible = false;
-    const center = new THREE.Vector3();
-    group.getWorldPosition(center);
-    for (let i = 0; i < 16; i++) {
-      const shard = new THREE.Mesh(shardGeo[i % shardGeo.length], shardMat);
-      const angle = (i / 16) * Math.PI * 2;
-      shard.position.copy(center).add(new THREE.Vector3(Math.cos(angle) * 0.34, Math.sin(angle) * 0.34, 0));
-      shard.rotation.set(Math.random() * 3, Math.random() * 3, angle);
-      ctx.root.add(shard);
-      debris.fall(shard, {
-        velocity: [Math.cos(angle) * (0.9 + Math.random()), 0.4 + Math.random() * 0.8, Math.sin(angle) * 0.7 + 0.5],
-        spin: [Math.random() * 9 - 4, Math.random() * 9 - 4, Math.random() * 9 - 4],
-        radius: 0.06,
-      });
-      sparks.burst(shard.position.clone(), new THREE.Vector3(0, 1, 0), 3, [0.85, 0.97, 1]);
-    }
-    sparks.burst(center, normal, 34, [0.9, 0.98, 1]);
-    ctx.flash(center, 1);
-    ctx.shake(0.4);
-    sfx.smashSiliconBreak();
-  }
-
-  ctx.root.add(group);
   return {
-    key: 'wafer',
-    label: '불량 웨이퍼',
+    ...base(opts.cardboard ? 'rubber' : 'wood', opts.label ?? (opts.cardboard ? '종이 박스' : '나무 상자'), opts.threshold ?? 3, 'scatter'),
     group,
-    hitMeshes: [disc, rim],
-    threshold,
-    value: () => hits,
-    hit,
-    broken: () => broken,
+    hitMeshes: [body, band],
+    dentables: [makeDentable(body, { radius: 0.26, depth: 0.06 })],
+    size: { w: 0.76, d: 0.66, h: tall },
   };
 }
 
-/* ---------------------------- SOXL · 카세트 ---------------------------- */
-
-function buildCassette(ctx) {
-  const { THREE, sparks, debris } = ctx;
+function buildCassette(THREE, M, opts = {}) {
   const group = new THREE.Group();
-  group.position.set(-0.52, 0.34, 0.52);
-  group.rotation.y = 0.3;
-
-  const plastic = new THREE.MeshStandardMaterial({ color: 0x3a3550, roughness: 0.55, metalness: 0.35, envMapIntensity: 0.9 });
-  const plasticLight = new THREE.MeshStandardMaterial({ color: 0x5c5580, roughness: 0.45, metalness: 0.4 });
-
-  const shell = box(group, THREE, 1.0, 0.66, 0.82, plastic, 0, 0, 0, { segments: [5, 4, 5] });
-  const shellDent = makeDentable(shell, { radius: 0.32, depth: 0.045 });
-
-  // 웨이퍼 슬롯 — 빈 카세트의 갈비대
-  for (let i = 0; i < 7; i++) {
-    box(group, THREE, 0.86, 0.018, 0.02, plasticLight, 0, -0.24 + i * 0.08, 0.415, { cast: false });
-    box(group, THREE, 0.02, 0.018, 0.66, plasticLight, -0.44, -0.24 + i * 0.08, 0, { cast: false });
-    box(group, THREE, 0.02, 0.018, 0.66, plasticLight, 0.44, -0.24 + i * 0.08, 0, { cast: false });
+  const body = meshBox(THREE, group, 0.44, 0.32, 0.36, M.plastic, 0, 0.17, 0, { segments: [2, 2, 2] });
+  for (let i = 0; i < 3; i += 1) {
+    meshBox(THREE, group, 0.4, 0.012, 0.3, M.wafer, 0, 0.1 + i * 0.07, 0, { cast: false });
   }
-  box(group, THREE, 1.04, 0.05, 0.86, plasticLight, 0, 0.34, 0);
-  box(group, THREE, 0.22, 0.1, 0.06, plasticLight, 0, 0.02, 0.43);
-
-  const threshold = 7;
-  let hits = 0;
-  let broken = false;
-
-  function hit(point, normal, mesh) {
-    if (broken) return { sound: 'none' };
-    hits += 1;
-    shellDent.dent(shell.worldToLocal(point.clone()), 0.05, 0.3);
-    sparks.burst(point, normal, 9, [0.84, 0.88, 1]);
-    sfx.smashSilicon();
-    if (hits >= threshold) {
-      broken = true;
-      breakApart(point, normal);
-      return { sound: 'break' };
-    }
-    return { sound: 'hit' };
-  }
-
-  function breakApart(point, normal) {
-    const top = box(ctx.root, THREE, 1.02, 0.14, 0.84, plasticLight, group.position.x, group.position.y + 0.36, group.position.z);
-    debris.fall(top, { velocity: [0.6, 0.9, 0.5], spin: [2.4, 1.2, 3.2], radius: 0.3 });
-    debris.fall(group, { velocity: [-0.2, 0.25, 0.9], spin: [1.4, 0.5, 1.2], radius: 0.4 });
-    for (let i = 0; i < 10; i++) {
-      const chip = box(ctx.root, THREE, 0.06 + Math.random() * 0.14, 0.02, 0.08 + Math.random() * 0.16, plasticLight,
-        group.position.x + (Math.random() - 0.5) * 0.7, group.position.y + Math.random() * 0.5, group.position.z + 0.3);
-      debris.fall(chip, {
-        velocity: [(Math.random() - 0.5) * 2, 0.5 + Math.random() * 0.9, 0.4 + Math.random() * 1.2],
-        spin: [Math.random() * 8 - 4, Math.random() * 8 - 4, Math.random() * 8 - 4],
-        radius: 0.05,
-      });
-    }
-    sparks.burst(point, normal, 26, [0.86, 0.9, 1]);
-    ctx.flash(point, 0.8);
-    ctx.shake(0.35);
-    sfx.smashSiliconBreak();
-  }
-
-  ctx.root.add(group);
+  const lid = meshBox(THREE, group, 0.46, 0.04, 0.38, M.glass, 0, 0.35, 0);
   return {
-    key: 'cassette',
-    label: '빈 웨이퍼 카세트',
+    ...base('silicon', opts.label ?? '웨이퍼 카세트', opts.threshold ?? 3, 'scatter'),
     group,
-    hitMeshes: [shell],
-    threshold,
-    value: () => hits,
-    hit,
-    broken: () => broken,
+    hitMeshes: [body, lid],
+    dentables: [makeDentable(body, { radius: 0.18, depth: 0.04 })],
+    panels: [lid],
+    size: { w: 0.48, d: 0.4, h: 0.4 },
   };
 }
 
-/* -------------------------- 테슬라 · 폐차 Model Y -------------------------- */
+function buildWaferStand(THREE, M, opts = {}) {
+  const group = new THREE.Group();
+  meshCylinder(THREE, group, 0.16, 0.2, 0.05, M.steelDark, 0, 0.025, 0);
+  meshCylinder(THREE, group, 0.03, 0.03, 0.5, M.steel, 0, 0.28, 0);
+  const wafers = [];
+  for (let i = 0; i < 5; i += 1) {
+    const wafer = meshCylinder(THREE, group, 0.22, 0.22, 0.012, M.wafer, 0, 0.5, 0, { segments: 26 });
+    wafer.rotation.x = 0.16;
+    wafer.position.set(0, 0.5 + i * 0.035, -i * 0.018);
+    wafers.push(wafer);
+  }
+  return {
+    ...base('silicon', opts.label ?? '웨이퍼 보트', opts.threshold ?? 4, 'shatter'),
+    group,
+    hitMeshes: [...wafers, group.children[1]],
+    dentables: [],
+    panels: wafers,
+    size: { w: 0.45, d: 0.45, h: 0.7 },
+  };
+}
 
-function buildWreckCar(ctx) {
-  const { THREE, sparks, debris } = ctx;
+function buildMachine(THREE, M, opts = {}) {
+  const group = new THREE.Group();
+  const skin = new THREE.MeshStandardMaterial({ color: opts.color ?? 0xd6dbe0, roughness: 0.4, metalness: 0.35 });
+  const body = meshBox(THREE, group, 1.5, 1.9, 0.92, skin, 0, 0.98, 0, { segments: [3, 4, 2] });
+  meshBox(THREE, group, 1.54, 0.12, 0.96, M.steelDark, 0, 1.95, 0);
+  meshBox(THREE, group, 1.34, 0.5, 0.06, M.dark, 0, 1.45, 0.48);
+  const screen = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.32), new THREE.MeshBasicMaterial({ map: screenTexture(THREE, M.screenTint), toneMapped: false }));
+  screen.position.set(0.46, 1.5, 0.52);
+  group.add(screen);
+  meshCylinder(THREE, group, 0.05, 0.05, 1.1, M.steel, -0.66, 2.0, 0.28, { cast: false });
+  meshCylinder(THREE, group, 0.05, 0.05, 1.0, M.steel, -0.5, 2.05, 0.3, { cast: false });
+  const glass = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 0.6), M.glass);
+  glass.position.set(-0.2, 1.1, 0.47);
+  group.add(glass);
+  // 옆면 색 띠 · 바닥 받침 · 경고 라벨
+  meshBox(THREE, group, 0.04, 1.7, 0.9, M.accentMat, -0.76, 0.98, 0, { cast: false });
+  meshBox(THREE, group, 1.58, 0.12, 1.0, M.hazard, 0, 0.06, 0, { cast: false });
+  const warn = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.42, 0.22),
+    new THREE.MeshBasicMaterial({
+      map: canvasTexture(THREE, 256, 128, (ctx, w, h) => {
+        ctx.fillStyle = '#e8c04a';
+        ctx.fillRect(0, 0, w, h);
+        ctx.fillStyle = '#1a1a12';
+        ctx.beginPath();
+        ctx.moveTo(52, 96); ctx.lineTo(84, 26); ctx.lineTo(116, 96); ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = '#e8c04a';
+        ctx.fillRect(80, 46, 8, 30); ctx.fillRect(80, 82, 8, 7);
+        ctx.fillStyle = '#1a1a12';
+        ctx.font = 'bold 34px system-ui, sans-serif';
+        ctx.fillText('CAUTION', 132, 76);
+      }, { clamp: true }),
+      toneMapped: false,
+    }),
+  );
+  warn.position.set(-0.2, 0.72, 0.475);
+  group.add(warn);
+  meshBox(THREE, group, 0.5, 0.06, 0.34, M.steelDark, 0.2, 1.94, 0.2, { cast: false });
+  return {
+    ...base('metal', opts.label ?? '검사 장비', opts.threshold ?? 7, 'topple'),
+    group,
+    hitMeshes: [body, screen, glass],
+    dentables: [makeDentable(body, { radius: 0.42, depth: 0.05 })],
+    panels: [glass, screen],
+    size: { w: 1.55, d: 0.96, h: 2.0 },
+  };
+}
+
+function buildCylinder(THREE, M, opts = {}) {
+  const group = new THREE.Group();
+  const shell = new THREE.MeshStandardMaterial({ color: opts.color ?? 0x5c8f7a, roughness: 0.4, metalness: 0.7 });
+  const body = meshCylinder(THREE, group, 0.19, 0.19, 1.16, shell, 0, 0.6, 0, { segments: 20 });
+  meshCylinder(THREE, group, 0.075, 0.075, 0.12, M.steelDark, 0, 1.22, 0, { segments: 12 });
+  meshCylinder(THREE, group, 0.03, 0.03, 0.14, M.steel, 0, 1.32, 0, { segments: 8 });
+  meshBox(THREE, group, 0.14, 0.06, 0.04, M.hazard, 0, 1.05, 0.19, { cast: false });
+  return {
+    ...base('metal', opts.label ?? '가스 실린더', opts.threshold ?? 4, 'topple'),
+    group,
+    hitMeshes: [body],
+    dentables: [makeDentable(body, { radius: 0.3, depth: 0.05 })],
+    size: { w: 0.4, d: 0.4, h: 1.36 },
+  };
+}
+
+function buildDrum(THREE, M, opts = {}) {
+  const group = new THREE.Group();
+  const shell = new THREE.MeshStandardMaterial({ color: opts.color ?? 0x6f7a4a, roughness: 0.55, metalness: 0.65 });
+  const body = meshCylinder(THREE, group, 0.33, 0.33, 0.92, shell, 0, 0.46, 0, { segments: 22 });
+  for (const y of [0.28, 0.64]) {
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.335, 0.022, 8, 24), M.steelDark);
+    ring.rotation.x = Math.PI / 2;
+    ring.position.y = y;
+    group.add(ring);
+  }
+  meshCylinder(THREE, group, 0.335, 0.335, 0.03, M.steelDark, 0, 0.93, 0);
+  return {
+    ...base('metal', opts.label ?? '드럼통', opts.threshold ?? 5, 'topple'),
+    group,
+    hitMeshes: [body],
+    dentables: [makeDentable(body, { radius: 0.32, depth: 0.055 })],
+    size: { w: 0.7, d: 0.7, h: 0.96 },
+  };
+}
+
+function buildCart(THREE, M, opts = {}) {
+  const group = new THREE.Group();
+  const frame = M.steelDark;
+  for (const y of [0.35, 0.85]) meshBox(THREE, group, 0.86, 0.05, 0.54, M.steel, 0, y, 0);
+  for (const sx of [-0.4, 0.4]) for (const sz of [-0.24, 0.24]) meshBox(THREE, group, 0.04, 0.85, 0.04, frame, sx, 0.43, sz);
+  meshBox(THREE, group, 0.8, 0.08, 0.03, frame, 0, 0.92, -0.26);
+  for (const sx of [-0.34, 0.34]) meshCylinder(THREE, group, 0.07, 0.07, 0.05, M.rubber, sx, 0.07, 0.22, { rotation: [Math.PI / 2, 0, 0], segments: 12 });
+  meshBox(THREE, group, 0.3, 0.22, 0.26, M.plastic, 0.18, 0.98, 0.02);
+  meshBox(THREE, group, 0.24, 0.12, 0.3, M.wood, -0.16, 0.93, 0);
+  const top = group.children[0];
+  return {
+    ...base('metal', opts.label ?? '공구 카트', opts.threshold ?? 4, 'scatter'),
+    group,
+    hitMeshes: [top, group.children[1], group.children[8] ?? top],
+    dentables: [makeDentable(top, { radius: 0.28, depth: 0.04 })],
+    size: { w: 0.92, d: 0.6, h: 1.05 },
+  };
+}
+
+function buildTires(THREE, M, opts = {}) {
+  const group = new THREE.Group();
+  const count = opts.count ?? 3;
+  const meshes = [];
+  for (let i = 0; i < count; i += 1) {
+    const tire = meshCylinder(THREE, group, 0.36, 0.36, 0.24, M.rubber, 0, 0.13 + i * 0.25, 0, { segments: 24 });
+    meshes.push(tire);
+    const rim = meshCylinder(THREE, group, 0.19, 0.19, 0.245, M.steel, 0, 0.13 + i * 0.25, 0, { segments: 18 });
+    meshes.push(rim);
+  }
+  return {
+    ...base('rubber', opts.label ?? '타이어 더미', opts.threshold ?? 4, 'scatter'),
+    group,
+    hitMeshes: meshes,
+    dentables: [],
+    panels: [],
+    extra: meshes,
+    size: { w: 0.76, d: 0.76, h: 0.28 * count },
+  };
+}
+
+function buildCharger(THREE, M, opts = {}) {
+  const group = new THREE.Group();
+  const shell = new THREE.MeshStandardMaterial({ color: 0xdfe3e6, roughness: 0.34, metalness: 0.5 });
+  const body = meshBox(THREE, group, 0.36, 1.46, 0.3, shell, 0, 0.73, 0, { segments: [2, 4, 2] });
+  meshBox(THREE, group, 0.42, 0.09, 0.36, M.steelDark, 0, 0.05, 0);
+  const glow = new THREE.Mesh(new THREE.PlaneGeometry(0.22, 0.9), M.accentMat);
+  glow.position.set(0, 0.82, 0.155);
+  group.add(glow);
+  meshBox(THREE, group, 0.1, 0.06, 0.06, M.dark, 0, 1.32, 0.2, { cast: false });
+  const cable = new THREE.Mesh(new THREE.TorusGeometry(0.2, 0.026, 8, 18, Math.PI * 1.35), M.rubber);
+  cable.position.set(0.23, 0.5, 0.1);
+  cable.rotation.y = Math.PI / 2;
+  group.add(cable);
+  return {
+    ...base('metal', opts.label ?? '슈퍼차저', opts.threshold ?? 6, 'topple'),
+    group,
+    hitMeshes: [body, glow],
+    dentables: [makeDentable(body, { radius: 0.26, depth: 0.045 })],
+    size: { w: 0.46, d: 0.4, h: 1.5 },
+  };
+}
+
+function buildBench(THREE, M, opts = {}) {
+  const group = new THREE.Group();
+  const top = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.09, 0.72, 4, 1, 2), new THREE.MeshStandardMaterial({
+    map: woodTexture(THREE, '#7b5c3c'), color: 0xe0cbb0, roughness: 0.68, metalness: 0.1,
+  }));
+  top.position.set(0, 0.9, 0);
+  group.add(top);
+  for (const sx of [-0.76, 0.76]) {
+    meshBox(THREE, group, 0.08, 0.86, 0.62, M.steelDark, sx, 0.45, 0);
+    meshBox(THREE, group, 0.42, 0.04, 0.5, M.steel, sx, 0.2, 0);
+  }
+  const board = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 0.9, 4, 3), new THREE.MeshStandardMaterial({ color: 0x2f3a3f, roughness: 0.7, metalness: 0.4 }));
+  board.position.set(0, 1.5, -0.3);
+  group.add(board);
+  for (let i = 0; i < 5; i += 1) {
+    meshBox(THREE, group, 0.06, 0.24, 0.04, M.steel, -0.55 + i * 0.26, 1.62 + (i % 2) * 0.16, -0.27, { cast: false });
+  }
+  meshBox(THREE, group, 0.18, 0.26, 0.18, M.dark, 0.5, 1.05, 0.1);
+  meshBox(THREE, group, 0.3, 0.12, 0.22, M.hazard, -0.4, 1.0, 0.05);
+  return {
+    ...base('wood', opts.label ?? '공구대', opts.threshold ?? 5, 'collapse'),
+    group,
+    hitMeshes: [top, board],
+    dentables: [makeDentable(top, { radius: 0.34, depth: 0.055 })],
+    size: { w: 1.75, d: 0.78, h: 1.7 },
+  };
+}
+
+function buildShelf(THREE, M, opts = {}) {
+  const group = new THREE.Group();
+  const height = opts.height ?? 2.0;
+  for (const sx of [-0.78, 0.78]) for (const sz of [-0.24, 0.24]) meshBox(THREE, group, 0.06, height, 0.06, M.steelDark, sx, height / 2, sz);
+  for (let i = 0; i < 4; i += 1) meshBox(THREE, group, 1.62, 0.05, 0.52, M.steel, 0, 0.16 + i * 0.6, 0);
+  for (let i = 0; i < 3; i += 1) {
+    meshBox(THREE, group, 0.42, 0.3, 0.4, i % 2 ? M.cardboard : M.plastic, -0.5 + i * 0.5, 0.34 + (i % 2) * 0.6, 0);
+  }
+  return {
+    ...base('metal', opts.label ?? '선반', opts.threshold ?? 5, 'topple'),
+    group,
+    hitMeshes: group.children.slice(0, 6),
+    dentables: [makeDentable(group.children[4], { radius: 0.3, depth: 0.04 })],
+    size: { w: 1.68, d: 0.56, h: height },
+  };
+}
+
+function buildCooler(THREE, M, opts = {}) {
+  const group = new THREE.Group();
+  const body = meshBox(THREE, group, 0.42, 0.96, 0.4, M.plastic, 0, 0.48, 0, { segments: [2, 3, 2] });
+  const bottle = meshCylinder(THREE, group, 0.16, 0.19, 0.46, M.glass, 0, 1.2, 0, { segments: 18 });
+  meshCylinder(THREE, group, 0.05, 0.05, 0.08, M.steel, 0, 1.46, 0, { segments: 10 });
+  meshBox(THREE, group, 0.05, 0.05, 0.05, new THREE.MeshBasicMaterial({ color: 0x6fd7ff, toneMapped: false }), 0.12, 0.86, 0.21, { cast: false });
+  return {
+    ...base('glass', opts.label ?? '정수기', opts.threshold ?? 4, 'shatter'),
+    group,
+    hitMeshes: [bottle, body],
+    dentables: [makeDentable(body, { radius: 0.22, depth: 0.04 })],
+    panels: [bottle],
+    size: { w: 0.46, d: 0.44, h: 1.5 },
+  };
+}
+
+function buildWallScreen(THREE, M, opts = {}) {
+  const group = new THREE.Group();
+  const frame = meshBox(THREE, group, 1.5, 0.92, 0.08, M.dark, 0, 0, 0, { segments: [3, 2, 1] });
+  const screen = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 0.82), new THREE.MeshBasicMaterial({ map: screenTexture(THREE, M.screenTint), toneMapped: false }));
+  screen.position.z = 0.05;
+  group.add(screen);
+  return {
+    ...base('glass', opts.label ?? '전광판', opts.threshold ?? 4, 'shatter'),
+    group,
+    hitMeshes: [screen, frame],
+    dentables: [makeDentable(frame, { radius: 0.3, depth: 0.04 })],
+    panels: [screen],
+    size: { w: 1.5, d: 0.2, h: 0.92 },
+  };
+}
+
+function buildCar(THREE, M, opts = {}) {
   const kit = makeModelYKit(THREE);
   const car = new THREE.Group();
-  car.position.set(0.2, -0.04, -0.55);
-  car.rotation.y = 0.52;
-
-  const paint = new THREE.MeshPhysicalMaterial({ color: 0x555c64, metalness: 0.72, roughness: 0.36, clearcoat: 0.5, clearcoatRoughness: 0.28, envMapIntensity: 1.2 });
-  const trim = new THREE.MeshStandardMaterial({ color: 0x15181c, roughness: 0.75, metalness: 0.3 });
-  const chrome = new THREE.MeshStandardMaterial({ color: 0xa9b4bb, roughness: 0.3, metalness: 1 });
+  const paint = new THREE.MeshPhysicalMaterial({
+    color: opts.color ?? 0x2f6f8f, metalness: 0.7, roughness: 0.32, clearcoat: 0.7,
+    clearcoatRoughness: 0.22, envMapIntensity: 1.4,
+  });
+  const trim = new THREE.MeshStandardMaterial({ color: 0x14171b, roughness: 0.75, metalness: 0.3 });
+  const chrome = M.steel;
   const glass = new THREE.MeshPhysicalMaterial({ color: 0x18222c, roughness: 0.08, metalness: 0.6, transparent: true, opacity: 0.9, envMapIntensity: 1.8 });
-  const tire = new THREE.MeshStandardMaterial({ color: 0x121418, roughness: 0.9, metalness: 0.05 });
-
   const body = new THREE.Mesh(kit.body, paint);
   body.castShadow = true;
   body.receiveShadow = true;
   car.add(body);
   const cabin = new THREE.Mesh(kit.cabin, glass);
   car.add(cabin);
-
   for (const [wz, sx] of [[1.44, -1], [1.44, 1], [-1.44, -1], [-1.44, 1]]) {
-    const rubber = new THREE.Mesh(kit.tire, tire);
+    const rubber = new THREE.Mesh(kit.tire, M.rubber);
     rubber.rotation.z = Math.PI / 2;
     rubber.position.set(sx * 0.86, 0.36, wz);
     rubber.scale.set(1, wz === 1.44 ? 1 : 0.72, 1);
     rubber.castShadow = true;
     car.add(rubber);
-    const face = new THREE.Mesh(kit.rimFace, new THREE.MeshStandardMaterial({ color: 0x7d868c, roughness: 0.5, metalness: 0.8 }));
+    const face = new THREE.Mesh(kit.rimFace, new THREE.MeshStandardMaterial({ color: 0x8f9aa1, roughness: 0.5, metalness: 0.8 }));
     face.position.set(sx * 0.99, 0.36, wz);
     face.rotation.y = (sx * Math.PI) / 2;
     car.add(face);
@@ -1020,359 +897,481 @@ function buildWreckCar(ctx) {
     arch.rotation.y = (sx * Math.PI) / 2;
     car.add(arch);
   }
-
-  // 록커 패널
-  for (const sx of [-1, 1]) box(car, THREE, 0.06, 0.22, 2.42, trim, sx * 0.94, 0.36, 0, { cast: false });
-
-  // 헤드램프 — 한쪽은 깨져 있다
-  const lampMat = new THREE.MeshBasicMaterial({ color: 0xd7e9f5, toneMapped: false });
-  const deadLamp = new THREE.MeshStandardMaterial({ color: 0x1a1f24, roughness: 0.5, metalness: 0.4 });
+  for (const sx of [-1, 1]) meshBox(THREE, car, 0.06, 0.22, 2.42, trim, sx * 0.94, 0.36, 0, { cast: false });
+  const lampMat = new THREE.MeshBasicMaterial({ color: 0xe4f2ff, toneMapped: false });
   for (const sx of [-1, 1]) {
-    const lamp = new THREE.Mesh(kit.headlamp, sx > 0 ? lampMat : deadLamp);
+    const lamp = new THREE.Mesh(kit.headlamp, lampMat);
     lamp.position.set(sx * 0.54, 0.84, 2.26);
     lamp.rotation.y = sx * 0.24;
     car.add(lamp);
   }
-  box(car, THREE, 1.7, 0.08, 0.05, new THREE.MeshBasicMaterial({ color: 0xff4433, toneMapped: false }), 0, 0.99, -2.38, { cast: false });
+  meshBox(THREE, car, 1.7, 0.08, 0.05, new THREE.MeshBasicMaterial({ color: 0xff4433, toneMapped: false }), 0, 0.99, -2.38, { cast: false });
+  const bumper = meshBox(THREE, car, 1.74, 0.2, 0.26, trim, 0, 0.42, 2.32);
+  meshBox(THREE, car, 1.52, 0.05, 0.1, chrome, 0, 0.33, 2.2, { cast: false });
+  for (const sx of [-1, 1]) meshBox(THREE, car, 0.1, 0.08, 0.15, paint, sx * 1.02, 1.12, 1.04);
+  meshBox(THREE, car, 0.42, 0.03, 0.02, new THREE.MeshBasicMaterial({ color: 0xffd9a0, toneMapped: false }), 0, 0.62, 2.4, { cast: false });
 
-  // 떨어질 앞 범퍼
-  const bumper = box(car, THREE, 1.74, 0.2, 0.26, trim, 0, 0.42, 2.32);
-  bumper.castShadow = true;
-  box(car, THREE, 1.52, 0.05, 0.1, chrome, 0, 0.33, 2.2, { cast: false });
-
-  // 사이드 미러
-  for (const sx of [-1, 1]) box(car, THREE, 0.1, 0.08, 0.15, paint, sx * 1.02, 1.12, 1.04);
-
-  // 폐차 흔적 — 녹과 찍힌 자국
-  const rust = canvasTexture(THREE, 128, 128, (ctx2, w, h) => {
-    ctx2.clearRect(0, 0, w, h);
-    for (let i = 0; i < 26; i++) {
-      const r = 6 + Math.random() * 16;
-      const x = 20 + Math.random() * (w - 40);
-      const y = 20 + Math.random() * (h - 40);
-      const g = ctx2.createRadialGradient(x, y, 1, x, y, r);
-      g.addColorStop(0, `rgba(${104 + Math.random() * 40},${54 + Math.random() * 20},${28 + Math.random() * 14},0.85)`);
-      g.addColorStop(1, 'rgba(90,50,26,0)');
-      ctx2.fillStyle = g;
-      ctx2.beginPath();
-      ctx2.arc(x, y, r, 0, Math.PI * 2);
-      ctx2.fill();
-    }
-  }, { clamp: true });
-  const rustMat = new THREE.MeshBasicMaterial({ map: rust, transparent: true, depthWrite: false, opacity: 0.9 });
-  for (const def of [
-    { x: 0.905, y: 0.55, z: 0.95, r: Math.PI / 2, s: 0.62 },
-    { x: 0.905, y: 0.48, z: -0.6, r: Math.PI / 2, s: 0.5 },
-    { x: -0.905, y: 0.5, z: 0.4, r: -Math.PI / 2, s: 0.55 },
-  ]) {
-    const patch = new THREE.Mesh(new THREE.PlaneGeometry(def.s, def.s * 0.7), rustMat);
-    patch.position.set(def.x, def.y, def.z);
-    patch.rotation.y = def.r;
-    car.add(patch);
-  }
-
-  const threshold = 12;
-  let hits = 0;
-  let broken = false;
-  let jolt = 0;
-
-  function hit(point, normal, mesh) {
-    if (broken) return { sound: 'none' };
-    hits += 1;
-    dentPatch(THREE, ctx.root, point, normal, 0.14 + Math.random() * 0.08, ctx.dentTexture);
-    sparks.burst(point, normal, 11, [1, 0.78, 0.38]);
-    jolt = 1;
-    sfx.smashCar();
-    if (hits >= threshold) {
-      broken = true;
-      breakApart(point, normal);
-      return { sound: 'break' };
-    }
-    return { sound: 'hit' };
-  }
-
-  function breakApart(point, normal) {
-    debris.fall(bumper, { velocity: [-0.6, 0.7, 1.5], spin: [2.2, 0.6, 1.4], radius: 0.16 });
-    ctx.animate(0.5, progress => {
-      car.position.y = -0.04 - progress * 0.1;
-      car.rotation.z = progress * 0.035;
-    });
-    for (let i = 0; i < 12; i++) {
-      const shard = new THREE.Mesh(
-        new THREE.BoxGeometry(0.08 + Math.random() * 0.12, 0.012, 0.06 + Math.random() * 0.1),
-        new THREE.MeshStandardMaterial({ color: 0x2a3a48, roughness: 0.1, metalness: 0.7, transparent: true, opacity: 0.85 }),
-      );
-      shard.position.copy(point);
-      shard.rotation.set(Math.random() * 3, Math.random() * 3, Math.random() * 3);
-      ctx.root.add(shard);
-      debris.fall(shard, {
-        velocity: [(Math.random() - 0.5) * 1.8, 0.5 + Math.random(), (Math.random() - 0.5) * 1.4],
-        spin: [Math.random() * 9 - 4, Math.random() * 9 - 4, Math.random() * 9 - 4],
-        radius: 0.04,
-      });
-    }
-    sparks.burst(point, normal, 30, [1, 0.76, 0.34]);
-    ctx.flash(point, 1);
-    ctx.shake(0.6);
-    sfx.smashBumper();
-  }
-
-  ctx.root.add(car);
   return {
-    key: 'car',
-    label: '폐차된 Model Y',
+    ...base('car', opts.label ?? 'Model Y', opts.threshold ?? 12, 'settle'),
     group: car,
     hitMeshes: [body, cabin, bumper],
-    threshold,
-    value: () => hits,
-    hit,
-    update(dt) {
-      if (jolt > 0) {
-        jolt = Math.max(0, jolt - dt * 4);
-        car.rotation.z = Math.sin(performance.now() / 45) * 0.006 * jolt + (broken ? 0.035 : 0);
-        car.position.x = 0.2 + Math.sin(performance.now() / 60) * 0.008 * jolt;
-      }
-    },
-    broken: () => broken,
+    dentables: [],
+    panels: [cabin],
+    parts: { bumper },
+    size: { w: 2.1, d: 4.9, h: 1.7 },
   };
 }
 
-/* -------------------------- 테슬라 · 폐충전기 -------------------------- */
+/* ------------------------------- 배치 목록 ------------------------------- */
 
-function buildDeadCharger(ctx) {
-  const { THREE, sparks, debris } = ctx;
+const LAYOUT = {
+  IREN: [
+    { t: 'rack', x: -7.4, z: 6.4, r: Math.PI / 2 },
+    { t: 'rack', x: -7.4, z: 8.9, r: Math.PI / 2 },
+    { t: 'rack', x: -7.4, z: 11.4, r: Math.PI / 2 },
+    { t: 'rack', x: -2.6, z: 6.4, r: Math.PI / 2 },
+    { t: 'rack', x: -2.6, z: 8.9, r: Math.PI / 2 },
+    { t: 'rack', x: -2.6, z: 11.4, r: Math.PI / 2 },
+    { t: 'rack', x: 2.6, z: 6.4, r: -Math.PI / 2 },
+    { t: 'rack', x: 2.6, z: 8.9, r: -Math.PI / 2 },
+    { t: 'rack', x: 2.6, z: 11.4, r: -Math.PI / 2 },
+    { t: 'rack', x: 7.4, z: 6.4, r: -Math.PI / 2 },
+    { t: 'rack', x: 7.4, z: 8.9, r: -Math.PI / 2 },
+    { t: 'rack', x: 7.4, z: 11.4, r: -Math.PI / 2 },
+    { t: 'desk', x: -5.6, z: 19.2, r: 0 },
+    { t: 'desk', x: 0, z: 19.4, r: 0 },
+    { t: 'desk', x: 5.6, z: 19.2, r: 0 },
+    { t: 'monitor', x: -5.6, z: 19.1, r: 0, y: 0.79, label: '관제 모니터' },
+    { t: 'monitor', x: 0, z: 19.3, r: 0, y: 0.79, label: '관제 모니터' },
+    { t: 'monitor', x: 5.6, z: 19.1, r: 0, y: 0.79, label: '관제 모니터' },
+    { t: 'chair', x: -5.6, z: 20.5, r: 0.2 },
+    { t: 'chair', x: 0.1, z: 20.7, r: -0.3 },
+    { t: 'chair', x: 5.5, z: 20.5, r: 0.4 },
+    { t: 'cabinet', x: -8.9, z: 22.4, r: 0.1 },
+    { t: 'cabinet', x: 8.9, z: 22.4, r: -0.1 },
+    { t: 'crate', x: 9.2, z: 15.4, r: 0.2 },
+    { t: 'crate', x: 9.2, z: 16.4, r: -0.2, cardboard: true, tall: 0.5 },
+    { t: 'crate', x: -9.2, z: 15.2, r: -0.1 },
+    { t: 'cooler', x: -9.3, z: 3.4, r: 0.3 },
+    { t: 'w-screen', x: -10.34, z: 17.2, r: Math.PI / 2, y: 2.5, label: '상황 전광판' },
+  ],
+  SOXL: [
+    { t: 'machine', x: -5.6, z: 5.6, r: 0.15, color: 0xd9dde2, label: 'EUV 노광 장비' },
+    { t: 'machine', x: 5.6, z: 5.6, r: -0.15, color: 0xcfd6dd, label: '식각 장비' },
+    { t: 'machine', x: 0, z: 8.4, r: 0, color: 0xc8cfd6, label: '검사 장비' },
+    { t: 'cassette', x: -7.0, z: 11.4, r: 0.2 },
+    { t: 'cassette', x: -6.3, z: 11.9, r: -0.3 },
+    { t: 'cassette', x: 6.6, z: 11.6, r: 0.4 },
+    { t: 'cassette', x: 7.3, z: 11.1, r: -0.2 },
+    { t: 'wafer', x: -4.4, z: 13.7, r: 0 },
+    { t: 'wafer', x: 4.4, z: 13.7, r: 0 },
+    { t: 'cylinder', x: -9.1, z: 8.2, r: 0, color: 0x5c8f7a },
+    { t: 'cylinder', x: -9.1, z: 9.1, r: 0, color: 0x8f7a52 },
+    { t: 'cylinder', x: -9.1, z: 10.0, r: 0, color: 0x6a6f9a },
+    { t: 'cart', x: -3.0, z: 16.8, r: 0.3 },
+    { t: 'cart', x: 3.2, z: 16.9, r: -0.4 },
+    { t: 'cart', x: 0.2, z: 17.6, r: 1.1 },
+    { t: 'cassette', x: -0.8, z: 11.9, r: 0.5 },
+    { t: 'crate', x: 4.4, z: 18.2, r: 0.3 },
+    { t: 'drum', x: -4.6, z: 20.4, r: 0, color: 0x6f7a4a },
+    { t: 'drum', x: 9.0, z: 14.4, r: 0, color: 0x6f7a4a },
+    { t: 'drum', x: 9.0, z: 15.3, r: 0, color: 0x7a5f4a },
+    { t: 'crate', x: -8.9, z: 18.6, r: 0.1, cardboard: true, tall: 0.5 },
+    { t: 'crate', x: -8.9, z: 19.5, r: -0.1 },
+    { t: 'crate', x: 8.9, z: 19.2, r: 0.2 },
+    { t: 'cabinet', x: 8.9, z: 22.9, r: 0 },
+    { t: 'w-screen', x: -10.34, z: 15.2, r: Math.PI / 2, y: 2.5, label: '수율 현황판' },
+  ],
+  TSLA: [
+    { t: 'car', x: -5.0, z: 7.0, r: 0.18, color: 0x8f2f2f, label: 'Model Y · 레드' },
+    { t: 'car', x: 5.0, z: 7.2, r: -0.22, color: 0x2f6f8f, label: 'Model Y · 블루' },
+    { t: 'charger', x: -9.1, z: 5.0, r: Math.PI / 2 },
+    { t: 'charger', x: -9.1, z: 6.4, r: Math.PI / 2 },
+    { t: 'charger', x: 9.1, z: 5.0, r: -Math.PI / 2 },
+    { t: 'bench', x: -6.4, z: 15.6, r: 0.1 },
+    { t: 'bench', x: 6.4, z: 15.8, r: -0.12 },
+    { t: 'tires', x: -9.0, z: 12.4, r: 0 },
+    { t: 'tires', x: 9.1, z: 12.6, r: 0, count: 2 },
+    { t: 'tires', x: -2.2, z: 20.6, r: 0, count: 3 },
+    { t: 'drum', x: 2.6, z: 21.0, r: 0, color: 0x7a6a4a },
+    { t: 'drum', x: 3.5, z: 20.6, r: 0, color: 0x4a5f7a },
+    { t: 'crate', x: -8.7, z: 20.0, r: 0.2 },
+    { t: 'crate', x: -8.7, z: 20.9, r: -0.3, cardboard: true, tall: 0.52 },
+    { t: 'crate', x: 8.8, z: 19.6, r: 0.1 },
+    { t: 'shelf', x: 8.9, z: 16.9, r: -Math.PI / 2 },
+    { t: 'cart', x: 2.7, z: 16.4, r: 0.4 },
+    { t: 'car', x: 0, z: 11.4, r: 0.62, color: 0xe8e3d8, label: 'Model Y · 화이트' },
+    { t: 'crate', x: -4.4, z: 18.4, r: 0.2 },
+    { t: 'w-screen', x: -10.34, z: 17.6, r: Math.PI / 2, y: 2.5, label: '쇼룸 스크린' },
+  ],
+};
+
+const BUILDERS = {
+  rack: buildRack,
+  monitor: buildMonitor,
+  desk: buildDesk,
+  chair: buildChair,
+  cabinet: buildCabinet,
+  crate: buildCrate,
+  cassette: buildCassette,
+  wafer: buildWaferStand,
+  machine: buildMachine,
+  cylinder: buildCylinder,
+  drum: buildDrum,
+  cart: buildCart,
+  tires: buildTires,
+  charger: buildCharger,
+  bench: buildBench,
+  shelf: buildShelf,
+  cooler: buildCooler,
+  'w-screen': buildWallScreen,
+  car: buildCar,
+};
+
+/* -------------------------------- 부수기 -------------------------------- */
+
+const KIND_RULES = {
+  metal: { sound: 'smashMetal', breakSound: 'smashMetalBreak', color: [1, 0.72, 0.32], crack: false, shake: 0.3 },
+  glass: { sound: 'smashGlass', breakSound: 'smashSiliconBreak', color: [0.72, 0.94, 1], crack: true, shake: 0.22 },
+  silicon: { sound: 'smashSilicon', breakSound: 'smashSiliconBreak', color: [0.8, 0.9, 1], crack: true, shake: 0.2 },
+  wood: { sound: 'smashWood', breakSound: 'smashWoodBreak', color: [0.85, 0.66, 0.4], crack: false, shake: 0.3 },
+  rubber: { sound: 'smashRubber', breakSound: 'smashRubberBreak', color: [0.6, 0.6, 0.62], crack: false, shake: 0.24 },
+  car: { sound: 'smashCar', breakSound: 'smashBumper', color: [1, 0.78, 0.38], crack: false, shake: 0.42 },
+};
+
+export function createBreakables(THREE, market, options = {}) {
   const group = new THREE.Group();
-  group.position.set(-1.3, 0, 1.2);
-  group.rotation.y = 0.5;
-
-  const shellMat = new THREE.MeshStandardMaterial({ color: 0xb9c0c4, roughness: 0.6, metalness: 0.3 });
-  const darkMat = new THREE.MeshStandardMaterial({ color: 0x2a3036, roughness: 0.55, metalness: 0.5 });
-
-  const shell = box(group, THREE, 0.62, 1.56, 0.5, shellMat, 0, 0.78, 0, { segments: [4, 8, 4] });
-  const shellDent = makeDentable(shell, { radius: 0.3, depth: 0.05 });
-  box(group, THREE, 0.68, 0.08, 0.56, darkMat, 0, 1.6, 0);
-  box(group, THREE, 0.24, 0.3, 0.03, new THREE.MeshBasicMaterial({ color: 0x2b3b44, toneMapped: false }), 0, 1.1, 0.26, { cast: false });
-  box(group, THREE, 0.5, 0.05, 0.04, new THREE.MeshBasicMaterial({ color: 0xef7a52, toneMapped: false }), 0, 0.55, 0.26, { cast: false });
-
-  // 바닥에 늘어진 케이블
-  const cableCurve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(0.06, 0.9, 0.26),
-    new THREE.Vector3(0.5, 0.3, 0.6),
-    new THREE.Vector3(1.0, 0.06, 0.9),
-    new THREE.Vector3(1.5, 0.05, 1.4),
-  ]);
-  const cable = new THREE.Mesh(new THREE.TubeGeometry(cableCurve, 26, 0.03, 6, false), new THREE.MeshStandardMaterial({ color: 0x1a1d21, roughness: 0.85 }));
-  group.add(cable);
-
-  const threshold = 8;
-  let hits = 0;
-  let broken = false;
-  let toppling = 0;
-
-  function hit(point, normal, mesh) {
-    if (broken) return { sound: 'none' };
-    hits += 1;
-    shellDent.dent(shell.worldToLocal(point.clone()), 0.05, 0.3);
-    sparks.burst(point, normal, 12, [0.62, 0.92, 1]);
-    sfx.smashMetal();
-    if (hits >= threshold) {
-      broken = true;
-      toppling = 0.001;
-      sparks.burst(new THREE.Vector3(group.position.x, 1.2, group.position.z), new THREE.Vector3(0, 1, 0), 30, [0.6, 0.92, 1]);
-      ctx.flash(point, 1);
-      ctx.shake(0.5);
-      sfx.smashMetalBreak();
-      return { sound: 'break' };
-    }
-    return { sound: 'hit' };
-  }
-
-  ctx.root.add(group);
-  return {
-    key: 'charger',
-    label: '폐충전기 외장',
-    group,
-    hitMeshes: [shell],
-    threshold,
-    value: () => hits,
-    hit,
-    update(dt) {
-      if (!toppling || toppling > 1) return;
-      toppling = Math.min(1.4, toppling + dt * 1.6);
-      const progress = clamp(toppling, 0, 1.4);
-      const fall = Math.min(1, progress) * 1.45;
-      group.rotation.z = -fall;
-      group.position.y = Math.min(0.31, progress * 0.34) + Math.sin(Math.min(1, progress) * Math.PI) * 0.05;
-      if (progress >= 1.4 && !group.userData.landed) {
-        group.userData.landed = true;
-        group.rotation.z = -1.45;
-        group.position.y = 0.31;
-        sparks.burst(new THREE.Vector3(group.position.x, 0.5, group.position.z), new THREE.Vector3(0, 1, 0), 16, [0.7, 0.94, 1]);
-      }
-    },
-    broken: () => broken,
-  };
-}
-
-/* -------------------------------- 파쇄장 -------------------------------- */
-
-export function createSmashArena(THREE, market, options = {}) {
+  const M = themeMaterials(THREE, market);
+  const fx = createFx(THREE, group);
+  const dentTex = dentTexture(THREE);
+  const crackTex = [crackTexture(THREE, 0), crackTexture(THREE, 0.8), crackTexture(THREE, 1.7)];
+  const props = [];
+  const meshToProp = new Map();
   const reduced = options.reducedMotion ?? false;
-  const space = SMASH_SPACES[market] ?? SMASH_SPACES.IREN;
 
-  const scene = new THREE.Scene();
-  scene.background = new THREE.Color(0x0b0f13);
-  scene.fog = new THREE.FogExp2(0x0b0f13, 0.024);
-  if (options.environment) scene.environment = options.environment;
+  for (const spec of LAYOUT[market] ?? LAYOUT.IREN) {
+    const builder = BUILDERS[spec.t];
+    if (!builder) continue;
+    const prop = builder(THREE, M, spec);
+    const ruler = new THREE.Group();
+    ruler.position.set(spec.x, 0, spec.z);
+    ruler.rotation.y = spec.r ?? 0;
+    if (spec.y) ruler.position.y = spec.y;
+    ruler.add(prop.group);
+    group.add(ruler);
 
-  buildLights(THREE, scene);
-  buildShell(THREE, scene);
+    const box = new THREE.Box3().setFromObject(ruler);
+    const size = box.getSize(new THREE.Vector3());
+    const center = box.getCenter(new THREE.Vector3());
+    const rules = KIND_RULES[prop.kind] ?? KIND_RULES.metal;
+    const state = {
+      hits: 0,
+      broken: false,
+      jolt: 0,
+      baseY: ruler.position.y,
+      decals: [],
+      debris: [],
+      detach: [],
+    };
 
-  const root = new THREE.Group();
-  scene.add(root);
+    const dentMap = new Map();
+    for (const dentable of prop.dentables ?? []) {
+      dentMap.set(dentable.mesh, dentable);
+      dentMap.set(dentable.mesh.uuid, dentable);
+    }
 
-  const sparks = createSparks(THREE, scene);
-  const debris = createDebrisField(THREE, root);
-  const hitLight = new THREE.PointLight(0xffb270, 0, 9, 2);
-  scene.add(hitLight);
+    // 떨어져 나가는 패널·범퍼는 원래 자리를 기억해 두었다가 다시 채우기에서 되돌린다.
+    const homes = new Map();
+    function detach(object, velocity, spin, radius) {
+      if (!homes.has(object)) {
+        homes.set(object, {
+          parent: object.parent,
+          position: object.position.clone(),
+          quaternion: object.quaternion.clone(),
+          visible: object.visible,
+        });
+      }
+      state.debris.push(object);
+      fx.debris.fall(object, { velocity, spin, radius });
+    }
 
-  const anims = [];
-  let shakeAmount = 0;
+    function addHitMark(point, normal) {
+      const local = ruler.worldToLocal(point.clone());
+      const localNormal = normal.clone().applyQuaternion(ruler.getWorldQuaternion(new THREE.Quaternion()).invert());
+      const size = clamp(Math.max(state.size?.x ?? 1, state.size?.z ?? 1) * 0.5, 0.22, 0.55);
+      const texture = rules.crack ? crackTex[(state.hits + state.decals.length) % crackTex.length] : dentTex;
+      state.decals.push(surfaceDecal(THREE, ruler, texture, local, localNormal, size));
+    }
 
-  const ctx = {
-    THREE,
-    scene,
-    root,
-    sparks,
-    debris,
-    dentTexture: dentTexture(THREE),
-    reducedMotion: reduced,
-    animate(duration, step, done) {
-      anims.push({ time: 0, duration: Math.max(0.001, duration), step, done });
-    },
-    flash(point, scale = 1) {
-      hitLight.position.copy(point);
-      hitLight.intensity = 7 * scale;
-    },
-    shake(amount) {
-      if (!reduced) shakeAmount = Math.max(shakeAmount, amount);
-    },
-  };
+    function burst(point, normal, count, power = 1) {
+      fx.burst(point, normal, count, rules.color, power);
+      if (!reduced) fx.flash(point, 0.5 * power);
+    }
 
-  let targets = [];
-  function buildTargets() {
-    if (market === 'SOXL') return [buildWafer(ctx), buildCassette(ctx)];
-    if (market === 'TSLA') return [buildWreckCar(ctx), buildDeadCharger(ctx)];
-    return [buildIrenRack(ctx), buildIrenMonitor(ctx)];
+    function spawnShards(point, count, material, color) {
+      for (let i = 0; i < count; i += 1) {
+        const shard = new THREE.Mesh(
+          new THREE.BoxGeometry(rnd(0.05, 0.14), rnd(0.008, 0.03), rnd(0.04, 0.12)),
+          material ?? new THREE.MeshStandardMaterial({ color: color ?? 0x9fb8c8, roughness: 0.2, metalness: 0.6, transparent: true, opacity: 0.9 }),
+        );
+        shard.position.copy(point).add(new THREE.Vector3(rnd(-0.2, 0.2), rnd(-0.2, 0.3), rnd(-0.2, 0.2)));
+        shard.rotation.set(rnd(0, 3), rnd(0, 3), rnd(0, 3));
+        group.add(shard);
+        state.debris.push(shard);
+        fx.debris.fall(shard, {
+          velocity: [rnd(-1.9, 1.9), rnd(0.6, 2.6), rnd(-1.6, 1.9)],
+          spin: [rnd(-9, 9), rnd(-9, 9), rnd(-9, 9)],
+          radius: 0.03,
+        });
+      }
+    }
+
+    function spawnChunks(point, count, material, scale = 1) {
+      for (let i = 0; i < count; i += 1) {
+        const chunk = new THREE.Mesh(
+          new THREE.BoxGeometry(rnd(0.1, 0.26) * scale, rnd(0.06, 0.16) * scale, rnd(0.1, 0.24) * scale),
+          material,
+        );
+        chunk.position.copy(point).add(new THREE.Vector3(rnd(-0.25, 0.25), rnd(-0.1, 0.4), rnd(-0.25, 0.25)));
+        chunk.rotation.set(rnd(0, 3), rnd(0, 3), rnd(0, 3));
+        group.add(chunk);
+        state.debris.push(chunk);
+        fx.debris.fall(chunk, {
+          velocity: [rnd(-1.6, 1.6), rnd(0.8, 2.4), rnd(-1.4, 1.6)],
+          spin: [rnd(-6, 6), rnd(-6, 6), rnd(-6, 6)],
+          radius: 0.06,
+        });
+      }
+    }
+
+    function breakApart(point, normal) {
+      const rule = rules;
+      sfx[rule.breakSound]?.();
+      burst(point, normal, 26, 1.6);
+      if (!reduced) fx.shake(rule.shake + 0.2);
+      fx.flash(point, 1.2);
+      const away = new THREE.Vector3(center.x - point.x, 0, center.z - point.z);
+      if (away.lengthSq() < 0.01) away.set(0, 0, 1);
+      away.normalize();
+      const style = prop.style;
+
+      if (style === 'topple') {
+        const axis = Math.abs(away.x) > Math.abs(away.z) ? 'z' : 'x';
+        const sign = axis === 'z' ? -Math.sign(away.x || 1) : Math.sign(away.z || 1);
+        const tilt = (Math.PI / 2) * 0.94 * (reduced ? 1 : 1);
+        const startY = ruler.rotation[axis];
+        fx.animate(reduced ? 0.01 : 0.62, p => {
+          const ease = 1 - Math.pow(1 - p, 2.2);
+          ruler.rotation[axis] = startY + sign * tilt * ease;
+          ruler.position.y = Math.max(0, state.baseY - 0.04 * ease);
+        });
+        for (const panel of prop.panels ?? []) {
+          detach(panel,
+            [away.x * 1.4 + rnd(-0.6, 0.6), rnd(0.4, 1.4), away.z * 1.4 + rnd(-0.6, 0.6)],
+            [rnd(-4, 4), rnd(-4, 4), rnd(-4, 4)],
+            0.12);
+        }
+        spawnChunks(new THREE.Vector3(center.x, Math.min(1.2, center.y), center.z), 6, M.steelDark, 0.9);
+      } else if (style === 'collapse') {
+        const startY = ruler.position.y;
+        fx.animate(reduced ? 0.01 : 0.55, p => {
+          const ease = 1 - Math.pow(1 - p, 2);
+          ruler.scale.y = 1 - 0.42 * ease;
+          ruler.position.y = startY;
+          ruler.rotation.z = 0.04 * ease;
+        });
+        spawnChunks(new THREE.Vector3(center.x, center.y, center.z), 7, prop.kind === 'wood' ? M.wood : M.steel, 0.85);
+      } else if (style === 'shatter') {
+        for (const panel of prop.panels ?? []) {
+          if (!homes.has(panel)) {
+            homes.set(panel, { parent: panel.parent, position: panel.position.clone(), quaternion: panel.quaternion.clone(), visible: panel.visible });
+          }
+          panel.visible = false;
+        }
+        spawnShards(new THREE.Vector3(point.x, point.y, point.z), 16, undefined, prop.kind === 'glass' ? 0xbfe8ff : 0xc8d8ff);
+        fx.animate(reduced ? 0.01 : 0.5, p => {
+          ruler.rotation.z = 0.06 * p;
+          ruler.position.y = state.baseY - 0.02 * p;
+        });
+        spawnChunks(new THREE.Vector3(center.x, Math.max(0.3, center.y - 0.3), center.z), 4, M.steelDark, 0.7);
+      } else if (style === 'settle') {
+        const bumper = prop.parts?.bumper;
+        if (bumper) detach(bumper, [away.x * 1.2, 0.6, away.z * 1.2 + 1.2], [2.2, 0.6, 1.4], 0.16);
+        fx.animate(reduced ? 0.01 : 0.6, p => {
+          ruler.position.y = state.baseY - 0.1 * p;
+          ruler.rotation.z = 0.035 * p;
+        });
+        spawnShards(new THREE.Vector3(point.x, point.y, point.z), 12, undefined, 0x2a3a48);
+      } else { // scatter
+        for (const part of prop.extra ?? []) {
+          detach(part, [rnd(-1.8, 1.8), rnd(0.5, 2.0), rnd(-1.8, 1.8)], [rnd(-7, 7), rnd(-7, 7), rnd(-7, 7)], 0.12);
+        }
+        for (const panel of prop.panels ?? []) {
+          if (!homes.has(panel)) {
+            homes.set(panel, { parent: panel.parent, position: panel.position.clone(), quaternion: panel.quaternion.clone(), visible: panel.visible });
+          }
+          panel.visible = false;
+        }
+        spawnChunks(new THREE.Vector3(point.x, point.y, point.z), 8, prop.kind === 'wood' ? M.wood : M.steelDark, 0.8);
+        fx.animate(reduced ? 0.01 : 0.45, p => {
+          ruler.scale.setScalar(1 - 0.55 * p);
+          ruler.position.y = state.baseY - 0.04 * p;
+        });
+      }
+    }
+
+    const entry = {
+      key: spec.t + ':' + props.length,
+      type: spec.t,
+      label: prop.label,
+      kind: prop.kind,
+      threshold: prop.threshold,
+      group: ruler,
+      hitMeshes: prop.hitMeshes.filter(Boolean),
+      center,
+      size,
+      hits: () => state.hits,
+      broken: () => state.broken,
+      progress: () => (state.broken ? 1 : state.hits / prop.threshold),
+      distanceTo(x, z) {
+        const dx = Math.max(0, Math.abs(x - center.x) - size.x / 2);
+        const dz = Math.max(0, Math.abs(z - center.z) - size.z / 2);
+        return Math.hypot(dx, dz);
+      },
+      strikePoint(fromX, fromZ) {
+        const y = clamp(center.y, 0.6, 1.35);
+        const dx = fromX - center.x;
+        const dz = fromZ - center.z;
+        const length = Math.hypot(dx, dz) || 1;
+        return new THREE.Vector3(
+          center.x + (dx / length) * (size.x / 2) * 0.92,
+          y,
+          center.z + (dz / length) * (size.z / 2) * 0.92,
+        );
+      },
+      hit(point, normal, mesh) {
+        if (state.broken) return 'done';
+        state.hits += 1;
+        state.jolt = 1;
+        const dentable = dentMap.get(mesh) ?? dentMap.get(mesh?.uuid);
+        if (dentable) {
+          const local = dentable.mesh.worldToLocal(point.clone());
+          dentable.dent(local, 0.03 + Math.random() * 0.025, 0.24 + Math.random() * 0.1);
+        }
+        addHitMark(point, normal);
+        burst(point, normal, 12, 1);
+        sfx[rules.sound]?.();
+        if (state.hits >= prop.threshold) {
+          state.broken = true;
+          breakApart(point, normal);
+          return 'break';
+        }
+        return 'hit';
+      },
+      update(dt) {
+        if (state.jolt > 0) {
+          state.jolt = Math.max(0, state.jolt - dt * 5);
+          const amount = state.jolt * 0.012;
+          ruler.position.x = (ruler.userData.baseX ?? ruler.position.x) + Math.sin(performance.now() / 28) * amount;
+          ruler.position.z = (ruler.userData.baseZ ?? ruler.position.z) + Math.cos(performance.now() / 33) * amount;
+        }
+      },
+      reset() {
+        state.hits = 0;
+        state.broken = false;
+        state.jolt = 0;
+        ruler.position.set(spec.x, state.baseY, spec.z);
+        ruler.rotation.set(0, spec.r ?? 0, 0);
+        ruler.scale.set(1, 1, 1);
+        for (const dentable of prop.dentables ?? []) dentable.reset();
+        for (const decal of state.decals) {
+          decal.parent?.remove(decal);
+          decal.geometry.dispose();
+          decal.material.dispose();
+        }
+        state.decals.length = 0;
+        for (const [object, home] of homes) {
+          if (home.parent) home.parent.add(object);
+          object.position.copy(home.position);
+          object.quaternion.copy(home.quaternion);
+          object.visible = home.visible;
+        }
+        for (const item of state.debris) if (!homes.has(item)) item.parent?.remove(item);
+        state.debris.length = 0;
+        for (const panel of prop.panels ?? []) panel.visible = true;
+      },
+      dispose() { /* 그룹 단위로 정리한다 */ },
+    };
+    ruler.userData.baseX = ruler.position.x;
+    ruler.userData.baseZ = ruler.position.z;
+    state.size = size;
+    for (const mesh of entry.hitMeshes) meshToProp.set(mesh, entry);
+    props.push(entry);
   }
-  targets = buildTargets();
 
-  function hitMeshes() {
-    const meshes = [];
-    for (const target of targets) for (const mesh of target.hitMeshes) meshes.push(mesh);
-    return meshes;
-  }
-
-  function pick(raycaster) {
-    const hits = raycaster.intersectObjects(hitMeshes(), false);
-    return hits[0];
-  }
-
-  function strike(intersection) {
-    if (!intersection) return undefined;
-    const mesh = intersection.object;
-    const target = targets.find(item => item.hitMeshes.includes(mesh));
-    if (!target) return undefined;
-    const normal = intersection.face
-      ? intersection.face.normal.clone().applyMatrix3(new THREE.Matrix3().getNormalMatrix(mesh.matrixWorld)).normalize()
-      : new THREE.Vector3(0, 1, 0);
-    const result = target.hit(intersection.point.clone(), normal, mesh, intersection.uv);
-    shakeAmount = Math.max(shakeAmount, result?.sound === 'break' ? 0.5 : 0.16);
-    return { target, result };
+  const colliders = [];
+  for (const prop of props) {
+    // 벽에 걸린 전광판처럼 바닥에 닿지 않는 물건은 길을 막지 않는다.
+    if (prop.center.y - prop.size.y / 2 > 0.4) continue;
+    const halfW = prop.size.x / 2;
+    const halfD = prop.size.z / 2;
+    colliders.push({
+      minX: prop.center.x - halfW + 0.02,
+      maxX: prop.center.x + halfW - 0.02,
+      minZ: prop.center.z - halfD + 0.02,
+      maxZ: prop.center.z + halfD - 0.02,
+      h: Math.max(0.6, prop.size.y),
+      breakable: prop,
+    });
   }
 
   function stats() {
-    let value = 0;
-    let total = 0;
-    let broken = 0;
-    for (const target of targets) {
-      value += Math.min(target.threshold, target.value());
-      total += target.threshold;
-      if (target.broken()) broken += 1;
-    }
+    const broken = props.filter(prop => prop.broken()).length;
     return {
-      percent: Math.round((value / Math.max(1, total)) * 100),
       broken,
-      total: targets.length,
-      complete: broken === targets.length,
-      lastLabel: targets.find(target => target.broken())?.label ?? '',
+      total: props.length,
+      percent: Math.round((broken / Math.max(1, props.length)) * 100),
+      complete: broken === props.length && props.length > 0,
     };
   }
 
-  function update(dt) {
-    sparks.update(dt);
-    debris.update(dt);
-    for (const target of targets) target.update?.(dt);
-    for (let i = anims.length - 1; i >= 0; i--) {
-      const anim = anims[i];
-      anim.time += dt;
-      const progress = clamp(anim.time / anim.duration, 0, 1);
-      anim.step(progress);
-      if (progress >= 1) {
-        anims.splice(i, 1);
-        anim.done?.();
-      }
-    }
-    if (hitLight.intensity > 0) hitLight.intensity = Math.max(0, hitLight.intensity - dt * 30);
-    shakeAmount = Math.max(0, shakeAmount - dt * 2.4);
-  }
-
-  function reset() {
-    debris.clear();
-    sparks.clear();
-    anims.length = 0;
-    hitLight.intensity = 0;
-    for (const target of targets) root.remove(target.group);
-    for (const child of [...root.children]) {
-      if (targets.some(target => target.group === child)) continue;
-      root.remove(child);
-      child.traverse?.(object => {
-        object.geometry?.dispose?.();
-        const materials = object.material ? (Array.isArray(object.material) ? object.material : [object.material]) : [];
-        for (const material of materials) {
-          for (const value of Object.values(material)) if (value && value.isTexture) value.dispose();
-          material.dispose?.();
-        }
-      });
-    }
-    targets = buildTargets();
-  }
-
-  function dispose() {
-    scene.traverse(object => {
-      object.geometry?.dispose?.();
-      const materials = object.material ? (Array.isArray(object.material) ? object.material : [object.material]) : [];
-      for (const material of materials) {
-        for (const value of Object.values(material)) if (value && value.isTexture) value.dispose();
-        material.dispose?.();
-      }
-    });
-    scene.clear();
-  }
-
   return {
-    scene,
-    space,
-    view: space.view,
-    get targets() {
-      return targets;
-    },
-    pick,
-    strike,
+    group,
+    props,
+    colliders,
     stats,
-    update,
-    reset,
-    dispose,
-    shake: () => shakeAmount,
+    strike(prop, point, normal, mesh) {
+      return prop.hit(point, normal, mesh);
+    },
+    pick(raycaster) {
+      const hits = raycaster.intersectObjects(props.flatMap(prop => prop.hitMeshes), false);
+      for (const hit of hits) {
+        const prop = meshToProp.get(hit.object);
+        if (prop && !prop.broken()) {
+          return { prop, point: hit.point, normal: hit.face?.normal?.clone().transformDirection(hit.object.matrixWorld) ?? new THREE.Vector3(0, 1, 0), mesh: hit.object };
+        }
+      }
+      return null;
+    },
+    nearest(x, z, maxDistance = 1.5) {
+      let best;
+      for (const prop of props) {
+        if (prop.broken()) continue;
+        const distance = prop.distanceTo(x, z);
+        if (distance <= maxDistance && (!best || distance < best.distance)) best = { prop, distance };
+      }
+      return best;
+    },
+    reset() {
+      fx.clear();
+      for (const prop of props) prop.reset();
+    },
+    get flashes() { return fx.flashes; },
+    update(dt) {
+      fx.update(dt);
+      for (const prop of props) prop.update(dt);
+    },
+    shake() { return fx.shakeAmount(); },
+    dispose() { fx.clear(); },
   };
 }

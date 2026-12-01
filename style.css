@@ -37,6 +37,7 @@ html, body {
 }
 #app[data-theme=SOXL] { --accent: #e2cffa; --accent-soft: rgba(226, 207, 250, .2); }
 #app[data-theme=TSLA] { --accent: #ffba8c; --accent-soft: rgba(255, 186, 140, .2); }
+#app[data-space=rest] { --accent: #ffc98f; --accent-soft: rgba(255, 201, 143, .22); }
 
 button { font: inherit; color: inherit; border: 0; background: none; cursor: pointer; }
 button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
@@ -186,7 +187,7 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
 
 /* -------------------------------- 조이스틱 -------------------------------- */
 .joystick {
-  position: absolute; left: 16px; bottom: calc(env(safe-area-inset-bottom, 0px) + 131px);
+  position: absolute; left: 16px; bottom: calc(env(safe-area-inset-bottom, 0px) + 118px);
   width: 104px; height: 104px; border-radius: 50%;
   display: grid; place-items: center;
   background: radial-gradient(circle at 50% 45%, rgba(32, 48, 56, .44), rgba(8, 14, 19, .58));
@@ -194,8 +195,9 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
   -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
   box-shadow: inset 0 0 22px rgba(0, 0, 0, .38), 0 6px 18px rgba(0, 0, 0, .3);
   touch-action: none; z-index: 14;
-  transition: opacity .28s ease;
+  transition: opacity .28s ease, bottom .2s ease;
 }
+#app[data-mode=hammer] .joystick { bottom: calc(env(safe-area-inset-bottom, 0px) + 156px); }
 .stick {
   width: 44px; height: 44px; border-radius: 50%;
   background: radial-gradient(circle at 36% 30%, rgba(245, 255, 253, .96), rgba(164, 233, 223, .72) 56%, rgba(84, 156, 148, .62));
@@ -225,7 +227,23 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
 }
 #doors button:active { background: rgba(255, 255, 255, .16); }
 
+/* 공간 선택 — 부수는 방 / 쉬는 공간 */
+.spaces { display: flex; gap: 5px; }
+.spaces button {
+  flex: 1; min-width: 0; height: 33px; padding: 0 10px;
+  border-radius: 14px; border: 1px solid rgba(255, 255, 255, .1);
+  background: rgba(255, 255, 255, .05);
+  font-size: 11.5px; font-weight: 700; letter-spacing: -.02em; color: #dfecee;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  transition: background .16s, color .16s, border-color .16s;
+}
+.spaces button:active { background: rgba(255, 255, 255, .16); }
+.spaces button[aria-current=true] {
+  background: var(--accent); border-color: var(--accent); color: #0c2321;
+}
+
 .actions { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; }
+#app[data-space=rest] .actions { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .actions button {
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
   height: 54px; padding: 0 2px; border-radius: 16px;
@@ -239,6 +257,35 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
 #coffee:active { background: var(--accent); filter: brightness(.94); }
 #drink { background: rgba(255, 255, 255, .06); }
 #sigh { background: rgba(255, 255, 255, .06); }
+
+/* 망치 들기 — 지금의 주 행동 */
+#hammer {
+  background: linear-gradient(180deg, rgba(255, 146, 92, .28), rgba(168, 46, 30, .34));
+  border: 1px solid rgba(255, 152, 112, .5);
+  color: #ffdccb;
+  font-weight: 800;
+}
+#hammer .ico { filter: drop-shadow(0 0 6px rgba(255, 140, 90, .7)); }
+#hammer:active { filter: brightness(1.12); transform: scale(.96); }
+#hammer.active {
+  background: linear-gradient(180deg, #ffb066, #e2542b);
+  border-color: #ffd2b0; color: #2a1206;
+  box-shadow: 0 0 16px rgba(255, 130, 80, .5);
+}
+#hammer.active .ico { filter: none; }
+#hammer[disabled] { opacity: .38; }
+#refill {
+  border: 1px solid rgba(255, 190, 140, .3);
+  background: rgba(255, 170, 110, .1);
+  color: #ffe3cd;
+}
+#refill.complete {
+  border-color: #ffd98a;
+  background: rgba(255, 205, 120, .2);
+  color: #ffeeb8;
+  box-shadow: 0 0 12px rgba(255, 200, 110, .3);
+}
+#refill[hidden] { display: none !important; }
 #mission-start {
   border: 1px solid var(--accent);
   background: var(--accent-soft);
@@ -260,30 +307,26 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
 #smash-enter .ico { filter: drop-shadow(0 0 6px rgba(255, 140, 90, .8)); }
 #smash-enter:active { filter: brightness(1.14); transform: scale(.96); }
 
-/* ------------------------------ 부수기 모드 HUD ------------------------------ */
-#app[data-mode=smash] .dock,
-#app[data-mode=smash] .joystick,
-#app[data-mode=smash] .tabs,
-#app[data-mode=smash] .hud-meta,
-#app[data-mode=smash] .scene-tip { display: none !important; }
+/* ------------------------------ 부수기 진행 바 ------------------------------ */
+#app[data-mode=hammer] .scene-tip { opacity: .55; }
 
 .smash-hud {
-  position: absolute; left: 12px; right: 12px; bottom: calc(env(safe-area-inset-bottom, 0px) + 10px);
-  z-index: 16; padding: 10px 12px 11px; border-radius: 22px;
-  display: flex; flex-direction: column; gap: 7px;
+  display: flex; flex-direction: column; gap: 6px;
+  padding: 0 2px 2px;
 }
+.smash-hud[hidden] { display: none !important; }
 .smash-head { display: flex; align-items: center; gap: 6px; }
 .smash-tag {
-  display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 999px;
+  display: inline-flex; align-items: center; height: 19px; padding: 0 8px; border-radius: 999px;
   border: 1px solid rgba(255, 156, 116, .55); background: rgba(255, 130, 90, .2);
-  color: #ffd2bb; font-size: 9.5px; font-weight: 800; letter-spacing: -.01em; white-space: nowrap;
+  color: #ffd2bb; font-size: 9px; font-weight: 800; letter-spacing: -.01em; white-space: nowrap;
 }
 #smash-title {
-  flex: 1; min-width: 0; font-size: 12.5px; font-weight: 780; letter-spacing: -.02em; color: #f7fbff;
+  flex: 1; min-width: 0; font-size: 11px; font-weight: 750; letter-spacing: -.02em; color: #f7fbff;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-.smash-state { font-size: 10.5px; font-weight: 750; color: #ffd9c0; white-space: nowrap; }
-.smash-meter { position: relative; display: block; height: 11px; border-radius: 999px; background: rgba(255, 255, 255, .1); overflow: hidden; }
+.smash-state { font-size: 10px; font-weight: 750; color: #ffd9c0; white-space: nowrap; }
+.smash-meter { position: relative; display: block; height: 10px; border-radius: 999px; background: rgba(255, 255, 255, .1); overflow: hidden; }
 .smash-meter > i {
   display: block; height: 100%; width: 0; border-radius: 999px;
   background: linear-gradient(90deg, #ffc07a, #ff7a52 58%, #ff4d6d);
@@ -295,14 +338,6 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
   font-size: 8.5px; font-weight: 900; color: #fff3e8; font-variant-numeric: tabular-nums;
   text-shadow: 0 1px 3px rgba(0, 0, 0, .7);
 }
-.smash-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
-.smash-actions button {
-  height: 40px; border-radius: 14px; font-size: 12px; font-weight: 800; letter-spacing: -.02em;
-  border: 1px solid rgba(255, 255, 255, .16); background: rgba(255, 255, 255, .07); color: #f2f7f8;
-}
-.smash-actions button:active { transform: scale(.97); }
-#smash-refill { border-color: rgba(255, 174, 116, .62); background: rgba(255, 150, 90, .22); color: #ffe2cd; }
-#smash-exit { color: #e4edf0; }
 .smash-hud.complete .smash-state { color: #ffe9a3; }
 .smash-hud.complete .smash-meter > i { background: linear-gradient(90deg, #ffe08a, #ff8a5c); }
 

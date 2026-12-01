@@ -62,6 +62,7 @@ export function toggleMute() {
 }
 
 addEventListener('pointerdown', unlockAudio, { once: true, capture: true });
+addEventListener('touchstart', unlockAudio, { once: true, capture: true, passive: true });
 addEventListener('keydown', unlockAudio, { once: true, capture: true });
 
 function ready() {
@@ -275,6 +276,33 @@ export const sfx = {
     noise({ dur: 0.3, gain: 0.11, from: 2600, to: 240, type: 'lowpass' });
     noise({ dur: 0.5, gain: 0.07, from: 1200, to: 160, type: 'bandpass', delay: 0.16 });
     tone({ freq: 210, to: 120, type: 'triangle', dur: 0.24, gain: 0.07, delay: 0.22 });
+  },
+  // 책상·의자·박스 — 나무가 쪼개지는 소리
+  smashWood() {
+    tone({ freq: 172, to: 92, type: 'triangle', dur: 0.14, gain: 0.14 });
+    noise({ dur: 0.14, gain: 0.1, from: 2600, to: 700, type: 'bandpass', q: 1.4 });
+    noise({ dur: 0.06, gain: 0.05, from: 5400, to: 2400, type: 'highpass', delay: 0.012 });
+  },
+  smashWoodBreak() {
+    for (let i = 0; i < 6; i++) {
+      noise({ dur: 0.09 + Math.random() * 0.07, gain: 0.075, from: 3200 - i * 260, to: 520, type: 'bandpass', q: 1.2, delay: i * 0.055 });
+    }
+    tone({ freq: 148, to: 58, type: 'triangle', dur: 0.42, gain: 0.15 });
+    noise({ dur: 0.55, gain: 0.08, from: 1800, to: 220, type: 'lowpass', delay: 0.08 });
+  },
+  // 고무 타이어·플라스틱 — 둔탁한 퍽
+  smashRubber() {
+    tone({ freq: 92, to: 48, type: 'sine', dur: 0.2, gain: 0.2 });
+    noise({ dur: 0.12, gain: 0.06, from: 900, to: 260, type: 'lowpass' });
+  },
+  smashRubberBreak() {
+    tone({ freq: 78, to: 38, type: 'sine', dur: 0.48, gain: 0.19 });
+    noise({ dur: 0.5, gain: 0.09, from: 1400, to: 200, type: 'lowpass' });
+    noise({ dur: 0.24, gain: 0.06, from: 3200, to: 900, type: 'bandpass', delay: 0.14 });
+  },
+  // 망치 휘두르는 바람 소리
+  whoosh() {
+    noise({ dur: 0.2, gain: 0.055, from: 420, to: 2200, type: 'bandpass', q: 0.8 });
   },
 };
 
