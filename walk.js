@@ -1,14 +1,14 @@
 // 장마감 대기실 — 두 공간(부수는 방 · 쉬는 공간) 3D 엔진.
 // 화면 스와이프로 시점 회전, 조이스틱·바닥 탭으로 걷기, 망치 모드에서는 손 닿는 물건을 연달아 부순다.
 
-import * as THREE from './vendor/three.module.js?v=20261202c';
-import { createCapybara } from './character.js?v=20261202c';
-import { makeBreakRoom } from './breakroom.js?v=20261202c';
-import { makeRestRoom } from './restroom.js?v=20261202c';
-import { BREAK_THEMES } from './smash.js?v=20261202c';
-import { sfx } from './audio.js?v=20261202c';
-import { TOOLS } from './tools.js?v=20261202c';
-import { createProjectiles } from './tools.js?v=20261202c';
+import * as THREE from './vendor/three.module.js?v=20261202f';
+import { createCapybara } from './character.js?v=20261202f';
+import { makeBreakRoom } from './breakroom.js?v=20261202f';
+import { makeRestRoom } from './restroom.js?v=20261202f';
+import { BREAK_THEMES } from './smash.js?v=20261202f';
+import { sfx } from './audio.js?v=20261202f';
+import { TOOLS } from './tools.js?v=20261202f';
+import { createProjectiles } from './tools.js?v=20261202f';
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const damp = (current, target, rate, dt) => current + (target - current) * (1 - Math.exp(-rate * dt));
@@ -1016,7 +1016,7 @@ function refreshSmashHud(force = false) {
     .sort((a, b) => a.distanceTo(player.x, player.z) - b.distanceTo(player.x, player.z))[0];
   if (smashTitle) {
     smashTitle.textContent = wreckProp
-      ? '폐차 ' + wreckProp.wreck.stage() + '단계 · ' + wreckProp.wreck.stageLabel()
+      ? wreckProp.wreck.label + ' ' + wreckProp.wreck.stage() + '단계 · ' + wreckProp.wreck.stageLabel()
       : BREAK_THEMES[market].props;
   }
   const tag = document.querySelector('#smash-hud .smash-tag');
@@ -1208,6 +1208,7 @@ else document.querySelector('#scene-loading')?.classList.remove('ready');
 /* ------------------------------ 검증용 핸들 ------------------------------ */
 
 window.__afterbellDebug = {
+  THREE,
   player,
   target,
   view,
@@ -1218,7 +1219,7 @@ window.__afterbellDebug = {
   hammerOn: () => combat.on,
   setHammer,
   setTool,
-  v: '20261202c',
+  v: '20261202f',
   getTool: () => combat.tool,
   setToolMode,
   setPlayer: (x, z) => {

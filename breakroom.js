@@ -1,7 +1,7 @@
 // 부수는 방 — 테마별로 넓은 실내에 부술 만한 가구·장비를 가득 채운다.
 // 방 자체(벽·바닥·조명·문)만 만들고, 부서지는 물건은 smash.js의 createBreakables가 얹는다.
 
-import { createBreakables, BREAK_THEMES } from './smash.js?v=20261202c';
+import { createBreakables, BREAK_THEMES } from './smash.js?v=20261202f';
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
@@ -237,8 +237,8 @@ export function makeBreakRoom(THREE, market, options = {}) {
   const theme = BREAK_THEMES[market] ?? BREAK_THEMES.IREN;
   const style = THEME_STYLE[market] ?? THEME_STYLE.IREN;
   const group = new THREE.Group();
-  const width = 21;
-  const length = 29;
+  const width = 24;
+  const length = 33;
   const height = 5.2;
   const half = width / 2;
 
@@ -354,7 +354,7 @@ export function makeBreakRoom(THREE, market, options = {}) {
     addBox(THREE, group, 0.18, 0.3, 0.18, materials.beam, -half + 0.6, height - 0.3, z, { cast: false });
     addBox(THREE, group, 0.18, 0.3, 0.18, materials.beam, half - 0.6, height - 0.3, z, { cast: false });
   }
-  const lightRows = [-6.2, 0, 6.2];
+  const lightRows = [-9.4, -4.7, 0, 4.7, 9.4];
   const lights = [];
   for (const x of lightRows) {
     addBox(THREE, group, 0.34, 0.08, length - 6, materials.beam, x, height - 0.36, length / 2 + 1, { cast: false });
@@ -421,7 +421,7 @@ export function makeBreakRoom(THREE, market, options = {}) {
     theme,
     group,
     bounds,
-    spawn: { x: 0, z: 22.4, yaw: Math.PI },
+    spawn: { x: 0, z: 26.4, yaw: Math.PI },
     view: { yaw: Math.PI, pitch: 0.3, distance: 5.8 },
     colliders: breakables.colliders,
     doors: [{ space: 'rest', x: 0, z: 0.9, label: '쉬는 공간', accent: style.accentCss }],

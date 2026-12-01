@@ -1,8 +1,10 @@
 // 부수기 시스템 — 방 안에 놓인 가구·장비를 캐릭터가 망치로 직접 부순다.
 // 부서진 상태는 이 화면의 3D 지오메트리에만 남는다(예약·커피·배지 저장은 건드리지 않는다).
 
-import { sfx } from './audio.js?v=20261202c';
-import { buildWreck } from './tesla.js?v=20261202c';
+import { sfx } from './audio.js?v=20261202f';
+import { buildWreck } from './tesla.js?v=20261202f';
+import { buildCybertruck } from './cybertruck.js?v=20261202f';
+import { buildCluster, buildFabLine } from './machines.js?v=20261202f';
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const rnd = (a, b) => a + Math.random() * (b - a);
@@ -13,22 +15,22 @@ export const BREAK_THEMES = {
     name: '아이렌 서버실',
     short: 'IREN · 서버실',
     accent: '#7ef0d2',
-    props: '서버 랙 · 모니터 · 책상 · 캐비닛 · 박스',
-    tip: '랙과 모니터를 망치로 부숴 보세요. 걸어가기만 해도 손 닿는 물건을 연달아 때려요.',
+    props: '서버 랙 · AI 클러스터 · 모니터 · 책상 · 캐비닛',
+    tip: 'AURORA-X 슈퍼컴퓨터 클러스터는 부위마다 따로 망가져요. 유리문·블레이드·팬·냉각 파이프 순서를 골라 부수세요.',
   },
   SOXL: {
     name: 'SOXL 반도체 팹',
     short: 'SOXL · 팹',
     accent: '#d9b8ff',
-    props: '웨이퍼 · 카세트 · 검사 장비 · 가스통 · 공구 카트',
-    tip: '웨이퍼와 카세트는 한 방에 쨍 깨져요. 설비는 여러 번 때려야 무너져요.',
+    props: 'EUV 팹 라인 · 웨이퍼 · 카세트 · 검사 장비 · 가스통',
+    tip: 'EUV-9 팹 라인은 20곳이 넘는 부위로 부서져요. 로봇팔·광학 모듈·OHT 레일을 차례로 부수세요.',
   },
   TSLA: {
     name: '테슬라 차고·쇼룸',
     short: 'TSLA · 차고',
     accent: '#ffba8c',
-    props: '폐차 · 보닛 · 유리 · 문 · 범퍼 · 바퀴',
-    tip: '폐차는 부위마다 따로 망가져요. 창문부터? 문·범퍼부터? 순서에 따라 망가지는 모습이 달라요.',
+    props: '폐차 · 사이버트럭 · 보닛 · 유리 · 문 · 범퍼 · 바퀴',
+    tip: '폐차와 사이버트럭은 부위마다 따로 망가져요. 창문부터? 문·범퍼부터? 순서에 따라 망가지는 모습이 달라요.',
   },
 };
 
@@ -1061,7 +1063,24 @@ const LAYOUT = {
     { t: 'crate', x: 9.2, z: 16.4, r: -0.2, cardboard: true, tall: 0.5 },
     { t: 'crate', x: -9.2, z: 15.2, r: -0.1 },
     { t: 'cooler', x: -9.3, z: 3.4, r: 0.3 },
-    { t: 'w-screen', x: -10.34, z: 17.2, r: Math.PI / 2, y: 2.5, label: '상황 전광판' },
+    { t: 'w-screen', x: -11.84, z: 17.2, r: Math.PI / 2, y: 2.5, label: '상황 전광판' },
+    // 초대형 AI 슈퍼컴퓨터 클러스터 — 방 한가운데의 보스
+    { t: 'cluster', x: 0, z: 15.4, r: 0 },
+    // 넓어진 양쪽 벽을 따라 보강한 랙·캐비닛·상자
+    { t: 'rack', x: -10.6, z: 8.6, r: Math.PI / 2 },
+    { t: 'rack', x: -10.6, z: 11.1, r: Math.PI / 2 },
+    { t: 'rack', x: 10.6, z: 8.6, r: -Math.PI / 2 },
+    { t: 'rack', x: 10.6, z: 11.1, r: -Math.PI / 2 },
+    { t: 'cabinet', x: 10.9, z: 4.4, r: -Math.PI / 2 },
+    { t: 'cabinet', x: -10.9, z: 20.6, r: Math.PI / 2 },
+    { t: 'cabinet', x: 10.9, z: 20.2, r: -Math.PI / 2 },
+    { t: 'cooler', x: 10.8, z: 3.3, r: -0.3 },
+    { t: 'crate', x: -10.8, z: 5.6, r: 0.2 },
+    { t: 'crate', x: 11.0, z: 13.6, r: -0.2, cardboard: true, tall: 0.5 },
+    { t: 'crate', x: 11.0, z: 14.6, r: 0.15 },
+    { t: 'monitor', x: -10.3, z: 24.2, r: 0, y: 0.79, label: '관제 모니터' },
+    { t: 'desk', x: -10.3, z: 24.6, r: Math.PI / 2 },
+    { t: 'chair', x: -9.2, z: 24.4, r: 1.4 },
   ],
   SOXL: [
     { t: 'machine', x: -5.6, z: 5.6, r: 0.15, color: 0xd9dde2, label: 'EUV 노광 장비' },
@@ -1071,14 +1090,14 @@ const LAYOUT = {
     { t: 'cassette', x: -6.3, z: 11.9, r: -0.3 },
     { t: 'cassette', x: 6.6, z: 11.6, r: 0.4 },
     { t: 'cassette', x: 7.3, z: 11.1, r: -0.2 },
-    { t: 'wafer', x: -4.4, z: 13.7, r: 0 },
-    { t: 'wafer', x: 4.4, z: 13.7, r: 0 },
+    { t: 'wafer', x: -7.6, z: 13.4, r: 0 },
+    { t: 'wafer', x: 7.6, z: 13.4, r: 0 },
     { t: 'cylinder', x: -9.1, z: 8.2, r: 0, color: 0x5c8f7a },
     { t: 'cylinder', x: -9.1, z: 9.1, r: 0, color: 0x8f7a52 },
     { t: 'cylinder', x: -9.1, z: 10.0, r: 0, color: 0x6a6f9a },
-    { t: 'cart', x: -3.0, z: 16.8, r: 0.3 },
-    { t: 'cart', x: 3.2, z: 16.9, r: -0.4 },
-    { t: 'cart', x: 0.2, z: 17.6, r: 1.1 },
+    { t: 'cart', x: -8.6, z: 16.4, r: 0.3 },
+    { t: 'cart', x: 8.6, z: 16.6, r: -0.4 },
+    { t: 'cart', x: 0.2, z: 21.4, r: 1.1 },
     { t: 'cassette', x: -0.8, z: 11.9, r: 0.5 },
     { t: 'crate', x: 4.4, z: 18.2, r: 0.3 },
     { t: 'drum', x: -4.6, z: 20.4, r: 0, color: 0x6f7a4a },
@@ -1088,7 +1107,24 @@ const LAYOUT = {
     { t: 'crate', x: -8.9, z: 19.5, r: -0.1 },
     { t: 'crate', x: 8.9, z: 19.2, r: 0.2 },
     { t: 'cabinet', x: 8.9, z: 22.9, r: 0 },
-    { t: 'w-screen', x: -10.34, z: 15.2, r: Math.PI / 2, y: 2.5, label: '수율 현황판' },
+    { t: 'w-screen', x: -11.84, z: 15.2, r: Math.PI / 2, y: 2.5, label: '수율 현황판' },
+    // 초대형 EUV 웨이퍼 팹 라인 — 방 한가운데의 보스
+    { t: 'fab', x: 0, z: 15.4, r: 0 },
+    // 넓어진 양쪽 벽을 따라 보강한 가스통·드럼·상자·카트
+    { t: 'cylinder', x: -10.7, z: 8.0, r: 0, color: 0x6a6f9a },
+    { t: 'cylinder', x: -10.7, z: 8.9, r: 0, color: 0x8f7a52 },
+    { t: 'cylinder', x: -10.7, z: 9.8, r: 0, color: 0x5c8f7a },
+    { t: 'drum', x: 10.7, z: 13.4, r: 0, color: 0x6f7a4a },
+    { t: 'drum', x: 10.7, z: 14.3, r: 0, color: 0x7a5f4a },
+    { t: 'drum', x: -10.7, z: 13.6, r: 0, color: 0x4a5f7a },
+    { t: 'cart', x: -10.4, z: 6.2, r: 0.4 },
+    { t: 'cart', x: 10.4, z: 6.4, r: -0.3 },
+    { t: 'crate', x: 10.9, z: 20.4, r: 0.2 },
+    { t: 'crate', x: 10.9, z: 21.3, r: -0.15, cardboard: true, tall: 0.5 },
+    { t: 'crate', x: -10.9, z: 20.8, r: 0.1 },
+    { t: 'cassette', x: 10.6, z: 10.6, r: 0.3 },
+    { t: 'cassette', x: -10.6, z: 11.4, r: -0.2 },
+    { t: 'w-screen', x: 11.84, z: 16.6, r: -Math.PI / 2, y: 2.5, label: 'EUV 상태판' },
   ],
   TSLA: [
     { t: 'car', x: -6.6, z: 7.0, r: 0.3, color: 0x8f2f2f, label: 'Model Y · 레드' },
@@ -1096,7 +1132,7 @@ const LAYOUT = {
     { t: 'charger', x: -9.1, z: 5.0, r: Math.PI / 2 },
     { t: 'charger', x: -9.1, z: 6.4, r: Math.PI / 2 },
     { t: 'charger', x: 9.1, z: 5.0, r: -Math.PI / 2 },
-    { t: 'bench', x: -6.4, z: 15.6, r: 0.1 },
+    { t: 'bench', x: -9.0, z: 15.6, r: 0.1 },
     { t: 'bench', x: 6.4, z: 15.8, r: -0.12 },
     { t: 'tires', x: -9.0, z: 12.4, r: 0 },
     { t: 'tires', x: 9.1, z: 12.6, r: 0, count: 2 },
@@ -1110,7 +1146,9 @@ const LAYOUT = {
     { t: 'cart', x: 2.7, z: 16.4, r: 0.4 },
     { t: 'car', x: 0, z: 10.6, r: 0.08, color: 0xe8e3d8, label: 'Model Y · 폐차' },
     { t: 'crate', x: -4.4, z: 18.4, r: 0.2 },
-    { t: 'w-screen', x: -10.34, z: 17.6, r: Math.PI / 2, y: 2.5, label: '쇼룸 스크린' },
+    { t: 'w-screen', x: -11.84, z: 17.6, r: Math.PI / 2, y: 2.5, label: '쇼룸 스크린' },
+    // 사이버트럭 — 각진 스테인리스 차체, 부위별 다단계 파괴
+    { t: 'cybertruck', x: -6.2, z: 13.0, r: 0.42 },
     // 색이 다른 폐차 한 대 더 — 스폰 오른쪽 벽을 따라
     { t: 'car', x: 7.15, z: 21.9, r: 0.1, color: 0x4f6b4a, label: 'Model Y · 올리브 폐차' },
     // 뜯겨 나온 문·범퍼·보닛 — 벽에 기대어 놓았다
@@ -1148,6 +1186,24 @@ const LAYOUT = {
     { t: 'cart', x: -2.9, z: 14.2, r: 0.35 },
     { t: 'cart', x: 3.1, z: 14.4, r: -0.4 },
     { t: 'shelf', x: -9.4, z: 21.6, r: Math.PI / 2 },
+    // 넓어진 양쪽 벽을 따라 보강한 타이어·드럼·상자·콘·충전기
+    { t: 'tires', x: 10.9, z: 10.4, r: 0, count: 2 },
+    { t: 'tires', x: -10.9, z: 10.8, r: 0, count: 3 },
+    { t: 'drum', x: 10.9, z: 17.8, r: 0, color: 0x7a6a4a },
+    { t: 'drum', x: -10.9, z: 19.4, r: 0, color: 0x4a5f7a },
+    { t: 'drum', x: 10.9, z: 24.4, r: 0, color: 0x6f7a4a },
+    { t: 'crate', x: -10.9, z: 24.2, r: 0.2 },
+    { t: 'crate', x: 10.9, z: 21.8, r: -0.2, cardboard: true, tall: 0.52 },
+    { t: 'crate', x: 10.9, z: 25.8, r: 0.1 },
+    { t: 'cone', x: -10.4, z: 13.8, r: 0 },
+    { t: 'cone', x: 10.4, z: 13.9, r: 0 },
+    { t: 'cone', x: -10.5, z: 26.2, r: 0 },
+    { t: 'cone', x: 10.4, z: 27.8, r: 0 },
+    { t: 'toolbox', x: -10.8, z: 6.4, r: 0.3 },
+    { t: 'reel', x: 10.6, z: 3.6, r: -0.3 },
+    { t: 'battery', x: -10.8, z: 3.2, r: 0.2 },
+    { t: 'charger', x: 11.9, z: 8.2, r: -Math.PI / 2, color: 0xd7d2c8 },
+    { t: 'shelf', x: 10.9, z: 26.4, r: -Math.PI / 2 },
   ],
 };
 
@@ -1198,10 +1254,18 @@ export function createBreakables(THREE, market, options = {}) {
   const meshToProp = new Map();
   const reduced = options.reducedMotion ?? false;
 
+  const WRECK_BUILDERS = {
+    car: spec => buildWreck(THREE, { color: spec.color, fx, reduced, index: props.length }),
+    cybertruck: () => buildCybertruck(THREE, { fx, reduced }),
+    cluster: () => buildCluster(THREE, { fx, reduced }),
+    fab: () => buildFabLine(THREE, { fx, reduced }),
+  };
+
   for (const spec of LAYOUT[market] ?? LAYOUT.IREN) {
-    // 테슬라 폐차 — 부위별 5단계 손상을 가진 특수 물건.
-    if (spec.t === 'car') {
-      const wreck = buildWreck(THREE, { color: spec.color, fx, reduced, index: props.length });
+    // 폐차·사이버트럭·초대형 구조물 — 부위별 다단계 손상을 가진 특수 물건.
+    const makeWreck = WRECK_BUILDERS[spec.t];
+    if (makeWreck) {
+      const wreck = makeWreck(spec);
       const ruler = new THREE.Group();
       ruler.position.set(spec.x, 0, spec.z);
       ruler.rotation.y = spec.r ?? 0;
@@ -1216,10 +1280,10 @@ export function createBreakables(THREE, market, options = {}) {
       const center = box.getCenter(new THREE.Vector3());
       const size = box.getSize(new THREE.Vector3());
       const entry = {
-        key: 'car:' + props.length,
-        type: 'car',
+        key: spec.t + ':' + props.length,
+        type: spec.t,
         label: wreck.label,
-        kind: 'car',
+        kind: wreck.kind ?? 'car',
         threshold: 1,
         group: ruler,
         hitMeshes: wreck.hitMeshes,

@@ -1,4 +1,4 @@
-import { roomUpdate } from './api.js?v=20261202e';
+import { roomUpdate } from './api.js?v=20261202f';
 import {
   enterBreak,
   enterRest,
@@ -14,10 +14,10 @@ import {
   shakeOn,
   swingHammer,
   toggleHammer,
-} from './walk.js?v=20261202e';
-import { BREAK_THEMES } from './smash.js?v=20261202e';
-import { TOOLS } from './tools.js?v=20261202e';
-import { startChat } from './chat.js?v=20261202e';
+} from './walk.js?v=20261202f';
+import { BREAK_THEMES } from './smash.js?v=20261202f';
+import { TOOLS } from './tools.js?v=20261202f';
+import { startChat } from './chat.js?v=20261202f';
 
 const presence = document.querySelector('#presence');
 const status = document.querySelector('#status');
@@ -234,7 +234,7 @@ document.addEventListener('afterbell:wreck-stage', event => {
   const stage = document.querySelector('#smash-stage');
   if (!stage) return;
   stage.hidden = false;
-  stage.textContent = '폐차 ' + event.detail.stage + '단계 · ' + event.detail.label;
+  stage.textContent = (event.detail.name ?? '폐차') + ' ' + event.detail.stage + '단계 · ' + event.detail.label;
   app.dataset.carStage = String(event.detail.stage);
 });
 document.addEventListener('afterbell:toast', event => {

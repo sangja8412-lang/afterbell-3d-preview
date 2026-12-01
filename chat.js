@@ -151,6 +151,7 @@ export function startChat({ room = 'IREN' } = {}) {
     roomTitle.textContent = ROOM_TITLE[state.room];
     nickLabel.textContent = me.name;
     hint.textContent = ROOM_HINT[state.room] + ' · ' + MAX_LEN + '자';
+    hint.hidden = true;
   }
 
   function setStateLabel(text, tone) {
@@ -295,9 +296,10 @@ export function startChat({ room = 'IREN' } = {}) {
   /* --- 보내기 --- */
 
   function say(message) {
+    hint.hidden = false;
     hint.textContent = message;
     clearTimeout(say.timer);
-    say.timer = setTimeout(() => { hint.textContent = ROOM_HINT[state.room] + ' · ' + MAX_LEN + '자'; }, 3200);
+    say.timer = setTimeout(() => { hint.hidden = true; }, 3200);
   }
 
   async function send() {
@@ -336,7 +338,8 @@ export function startChat({ room = 'IREN' } = {}) {
     toggle.setAttribute('aria-expanded', 'true');
     toggle.hidden = true;
     render(true);
-    setTimeout(() => { if (state.open) input.focus({ preventScroll: true }); }, 60);
+    // 글자만 떠 있는 채팅이라 여는 순간 키보드를 올리지 않는다 — 3D를 그대로 두고,
+    // 입력창을 누를 때만 키보드가 올라온다.
   }
 
   function close() {
@@ -347,6 +350,7 @@ export function startChat({ room = 'IREN' } = {}) {
     toggle.setAttribute('aria-expanded', 'false');
     toggle.hidden = false;
     nameForm.hidden = true;
+    hint.hidden = true;
     input.blur();
   }
 
