@@ -1,4 +1,4 @@
-import { roomUpdate } from './api.js?v=20261202b';
+import { roomUpdate } from './api.js?v=20261202c';
 import {
   enterBreak,
   enterRest,
@@ -14,9 +14,9 @@ import {
   shakeOn,
   swingHammer,
   toggleHammer,
-} from './walk.js?v=20261202b';
-import { BREAK_THEMES } from './smash.js?v=20261202b';
-import { TOOLS } from './tools.js?v=20261202b';
+} from './walk.js?v=20261202c';
+import { BREAK_THEMES } from './smash.js?v=20261202c';
+import { TOOLS } from './tools.js?v=20261202c';
 
 const presence = document.querySelector('#presence');
 const status = document.querySelector('#status');

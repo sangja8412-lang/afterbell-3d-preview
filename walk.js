@@ -1,14 +1,14 @@
 // 장마감 대기실 — 두 공간(부수는 방 · 쉬는 공간) 3D 엔진.
 // 화면 스와이프로 시점 회전, 조이스틱·바닥 탭으로 걷기, 망치 모드에서는 손 닿는 물건을 연달아 부순다.
 
-import * as THREE from './vendor/three.module.js?v=20261202b';
-import { createCapybara } from './character.js?v=20261202b';
-import { makeBreakRoom } from './breakroom.js?v=20261202b';
-import { makeRestRoom } from './restroom.js?v=20261202b';
-import { BREAK_THEMES } from './smash.js?v=20261202b';
-import { sfx } from './audio.js?v=20261202b';
-import { TOOLS } from './tools.js?v=20261202b';
-import { createProjectiles } from './tools.js?v=20261202b';
+import * as THREE from './vendor/three.module.js?v=20261202c';
+import { createCapybara } from './character.js?v=20261202c';
+import { makeBreakRoom } from './breakroom.js?v=20261202c';
+import { makeRestRoom } from './restroom.js?v=20261202c';
+import { BREAK_THEMES } from './smash.js?v=20261202c';
+import { sfx } from './audio.js?v=20261202c';
+import { TOOLS } from './tools.js?v=20261202c';
+import { createProjectiles } from './tools.js?v=20261202c';
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const damp = (current, target, rate, dt) => current + (target - current) * (1 - Math.exp(-rate * dt));
@@ -225,35 +225,115 @@ function moveStep(dx, dz) {
 
 const lookTarget = new THREE.Vector3();
 const desired = new THREE.Vector3();
+const cameraProbe = new THREE.Vector3();
 
-function cameraCollide(from, to) {
-  let best = 1;
+// 카메라가 캐릭터를 가리지 않도록 보장하는 최소 거리
+const CAM_MIN = 2.0;
+
+function outsideRoom(x, y, z, margin = 0.26) {
   const b = room?.bounds;
-  const margin = 0.34;
-  const minX = (b?.minX ?? -8) + margin, maxX = (b?.maxX ?? 8) - margin;
-  const minZ = (b?.minZ ?? 0) + margin, maxZ = (b?.maxZ ?? 18) - margin;
-  const steps = 14;
-  for (let i = 1; i <= steps; i++) {
+  if (!b) return true;
+  if (x < b.minX + margin || x > b.maxX - margin || z < b.minZ + margin || z > b.maxZ - margin) return true;
+  return y > (b.height ?? 4) - 0.2 || y < 0.32;
+}
+
+// 카메라가 소품 속에 들어앉는 자리인지 — 벽은 카메라 거리로 피하고, 소품은 투명하게 만든다.
+function insidePropAt(x, y, z, margin = 0.1) {
+  for (const c of colliders()) {
+    if (y > (c.h ?? 3) + 0.25) continue;
+    if (x > c.minX - margin && x < c.maxX + margin && z > c.minZ - margin && z < c.maxZ + margin) return true;
+  }
+  return false;
+}
+
+// 캐릭터 → 카메라 사이에서 처음 막히는 지점까지의 비율(0~1)
+// 벽·천장만 카메라를 끌어당긴다. 소품은 통과하되 시야를 가리면 반투명해진다(updateOccluders).
+function cameraCollide(from, to) {
+  const steps = 26;
+  for (let i = 1; i <= steps; i += 1) {
     const t = i / steps;
-    const x = from.x + (to.x - from.x) * t;
-    const y = from.y + (to.y - from.y) * t;
-    const z = from.z + (to.z - from.z) * t;
-    let hit = x < minX || x > maxX || z < minZ || z > maxZ || y > (b?.height ?? 4) - 0.16 || y < 0.3;
-    if (!hit && room) {
-      for (const c of colliders()) {
-        if (y > (c.h ?? 3) + 0.2) continue;
-        if (x > c.minX - 0.14 && x < c.maxX + 0.14 && z > c.minZ - 0.14 && z < c.maxZ + 0.14) {
-          hit = true;
-          break;
-        }
-      }
-    }
-    if (hit) {
-      best = Math.max(0.12, (i - 1) / steps);
-      break;
+    if (outsideRoom(from.x + (to.x - from.x) * t, from.y + (to.y - from.y) * t, from.z + (to.z - from.z) * t)) {
+      return Math.max(0.06, (i - 1) / steps);
     }
   }
+  return 1;
+}
+
+// 막혔을 때 각도를 조금씩 돌려 가며 비켜 설 자리를 찾는다 — 캐릭터를 숨기지 않는다.
+const CAM_CANDIDATES = [
+  [0, 0], [0, 0.14], [0, 0.3], [0, 0.48], [0, 0.7],
+  [-0.28, 0.06], [0.28, 0.06], [-0.5, 0.16], [0.5, 0.16], [-0.78, 0.26], [0.78, 0.26],
+];
+let camOffset = { yaw: 0, pitch: 0 };
+
+function probeCamera(camYaw, camPitch, camDistance, lookHeight, dy, dp) {
+  const yaw = camYaw + dy;
+  const pitch = clamp(camPitch + dp, -0.14, 1.15);
+  const horizontal = Math.cos(pitch) * camDistance;
+  const b = room?.bounds;
+  // 벽에 닿으면 카메라를 벽 밖으로 밀어내지 않고 벽을 따라 미끄러뜨린다(위로 올라간 시점이 유지된다).
+  cameraProbe.set(
+    clamp(player.x - Math.sin(yaw) * horizontal, (b?.minX ?? -10) + 0.3, (b?.maxX ?? 10) - 0.3),
+    clamp(lookHeight + Math.sin(pitch) * camDistance + 0.55, 0.5, (b?.height ?? 5) - 0.25),
+    clamp(player.z - Math.cos(yaw) * horizontal, (b?.minZ ?? 1.5) + 0.3, (b?.maxZ ?? 28) - 0.3),
+  );
+  const distance = cameraProbe.distanceTo(cameraLook);
+  const frac = cameraCollide(cameraLook, cameraProbe);
+  // 카메라가 물건 속에 들어앉는 자리는 쓰지 않는다 — 위로 올라가거나 각도를 더 튼다.
+  const inside = insidePropAt(cameraProbe.x, cameraProbe.y, cameraProbe.z);
+  const clear = inside ? Math.min(distance * frac, 0.6) : distance * frac;
+  // 각도를 크게 바꿀수록 손해 — 트인 거리가 같다면 원래 시점을 지킨다.
+  const cost = Math.abs(dy) * 0.8 + Math.max(0, dp) * 1.15;
+  return { dy, dp, point: cameraProbe.clone(), clear, cost, inside };
+}
+
+function solveCamera(camYaw, camPitch, camDistance, lookHeight) {
+  cameraLook.set(player.x, lookHeight, player.z);
+  const probes = CAM_CANDIDATES.map(([dy, dp]) => probeCamera(camYaw, camPitch, camDistance, lookHeight, dy, dp));
+  // 캐릭터가 보이는 거리(2m)를 확보한 후보 중에서 시점을 가장 조금 바꾸는 쪽을 고른다.
+  let best = null;
+  for (const probe of probes) {
+    if (probe.clear < CAM_MIN) continue;
+    if (!best || probe.cost < best.cost - 1e-6 || (Math.abs(probe.cost - best.cost) < 1e-6 && probe.clear > best.clear)) best = probe;
+  }
+  if (!best) {
+    best = probes.reduce((a, b) => (b.clear > a.clear ? b : a), probes[0]);
+  }
+  // 지금 쓰는 각도가 충분히 트여 있으면 그대로 유지해 화면이 흔들리지 않게 한다.
+  if (camOffset.yaw || camOffset.pitch) {
+    const current = probeCamera(camYaw, camPitch, camDistance, lookHeight, camOffset.yaw, camOffset.pitch);
+    if (current.clear >= Math.min(CAM_MIN * 1.05, best.clear * 0.9)) best = current;
+  }
+  camOffset = { yaw: best.dy, pitch: best.dp };
   return best;
+}
+
+// 시야를 가리는 근접 물체를 반투명하게 — 카메라와 캐릭터 사이에 끼인 물건만.
+const occludeRay = new THREE.Ray();
+const occludeBox = new THREE.Box3();
+const occludePoint = new THREE.Vector3();
+function updateOccluders(dt) {
+  const props = room?.breakables?.props ?? [];
+  const camDistance = camPosition.distanceTo(cameraLook);
+  occludeRay.origin.copy(cameraLook);
+  occludeRay.direction.copy(camPosition).sub(cameraLook);
+  if (occludeRay.direction.lengthSq() < 0.0001) return;
+  occludeRay.direction.normalize();
+  for (const prop of props) {
+    let target = 0;
+    if (prop.setGhost && camDistance > 0.9) {
+      occludeBox.min.set(prop.center.x - prop.size.x / 2, Math.max(0.04, prop.center.y - prop.size.y / 2), prop.center.z - prop.size.z / 2);
+      occludeBox.max.set(prop.center.x + prop.size.x / 2, prop.center.y + prop.size.y / 2, prop.center.z + prop.size.z / 2);
+      const hit = occludeRay.intersectBox(occludeBox, occludePoint);
+      if (hit) {
+        const fromCamera = camPosition.distanceTo(hit);
+        if (fromCamera < camDistance - 0.12) target = 0.72;
+      }
+    }
+    prop.ghost = damp(prop.ghost ?? 0, target, 9, dt);
+    if (prop.ghost < 0.004) prop.ghost = 0;
+    prop.setGhost?.(prop.ghost);
+  }
 }
 
 /* -------------------------------- 공간 전환 -------------------------------- */
@@ -775,20 +855,14 @@ function applyImpact() {
   const spec = toolSpec();
   const power = spec.damage * (combat.pending?.charge ?? 1);
   if (combat.pending?.prop && !combat.pending.prop.broken()) {
+    // 한 번 휘두르면 한 물건만 맞는다 — 여러 개가 한꺼번에 부서지지 않게.
     strikeTarget(combat.pending, power, combat.tool);
-    if (combat.tool === 'fist' && combat.pending.prop.distanceTo(player.x, player.z) < 0.85) {
-      strikeTarget(combat.pending, 0.75, 'fist');
-    }
     combat.pending = null;
     return;
   }
   if (!room?.breakables) return;
-  const targets = room.breakables.props
-    .filter(prop => !prop.broken() && prop.distanceTo(player.x, player.z) <= spec.reach + 0.35)
-    .map(prop => ({ prop, distance: prop.distanceTo(player.x, player.z) }))
-    .sort((a, b) => a.distance - b.distance)
-    .slice(0, combat.tool === 'hammer' ? 3 : 1);
-  for (const item of targets) strikeTarget(resolveTarget(item.prop, player.x, player.z), power, combat.tool);
+  const nearest = room.breakables.nearest(player.x, player.z, spec.reach + 0.35);
+  if (nearest) strikeTarget(resolveTarget(nearest.prop, player.x, player.z), power, combat.tool);
 }
 
 function updateAttack(dt) {
@@ -1082,17 +1156,14 @@ function frame(nowMs) {
   const camYaw = view.yaw + drinkCam.yaw * camBlend;
   const camPitch = view.pitch + (DRINK_CAM.pitch - view.pitch) * camBlend;
   const camDistance = view.distance + (DRINK_CAM.distance - view.distance) * camBlend;
-  cameraLook.set(player.x, lookHeight, player.z);
-  const horizontal = Math.cos(camPitch) * camDistance;
-  desired.set(
-    player.x - Math.sin(camYaw) * horizontal,
-    lookHeight + Math.sin(camPitch) * camDistance + 0.55,
-    player.z - Math.cos(camYaw) * horizontal,
-  );
-  const scale = cameraCollide(cameraLook, desired);
-  desired.lerpVectors(cameraLook, desired, scale);
+  const solved = solveCamera(camYaw, camPitch, camDistance, lookHeight);
+  const solvedDistance = solved.point.distanceTo(cameraLook);
+  const scale = solvedDistance > 0.001 ? clamp(solved.clear / solvedDistance, 0.05, 1) : 1;
+  desired.copy(cameraLook).lerp(solved.point, scale);
   const ease = reducedMotion ? 1 : 1 - Math.exp(-dt * 11);
   camPosition.lerp(desired, ease);
+  // 보간 중 벽·물건을 뚫고 지나가지 않게 확인하고, 막히면 트인 자리로 바로 붙인다.
+  if (cameraCollide(cameraLook, camPosition) < 0.999) camPosition.copy(desired);
   camera.position.copy(camPosition);
   if (shake > 0) {
     shake = Math.max(0, shake - dt * 1.6);
@@ -1100,7 +1171,8 @@ function frame(nowMs) {
     camera.position.y += (Math.random() - 0.5) * shake * 0.14;
   }
   camera.lookAt(cameraLook);
-  capybara.root.visible = camPosition.distanceTo(cameraLook) > 1.25;
+  updateOccluders(dt);
+  capybara.root.visible = camPosition.distanceTo(cameraLook) > 0.95;
 
   renderer.render(scene, camera);
   if (!scene.userData.ready) {
@@ -1146,6 +1218,7 @@ window.__afterbellDebug = {
   hammerOn: () => combat.on,
   setHammer,
   setTool,
+  v: '20261202c',
   getTool: () => combat.tool,
   setToolMode,
   setPlayer: (x, z) => {
@@ -1164,6 +1237,7 @@ window.__afterbellDebug = {
       label: prop.label,
       type: prop.type,
       hits: prop.hits(),
+      stage: prop.stage?.() ?? null,
       threshold: prop.threshold,
       broken: prop.broken(),
       distance: Number(prop.distanceTo(player.x, player.z).toFixed(2)),
@@ -1203,6 +1277,26 @@ window.__afterbellDebug = {
     if (typeof distance === 'number') view.distance = distance;
     snapCamera();
   },
+  // 검증용 — 느린 소프트웨어 렌더에서도 카메라를 즉시 안정된 자리에 앉힌다.
+  camProbes: () => {
+    cameraLook.set(player.x, 1.0, player.z);
+    return CAM_CANDIDATES.map(([dy, dp]) => {
+      const probe = probeCamera(view.yaw, view.pitch, view.distance, 1.0, dy, dp);
+      return { dy, dp, clear: Number(probe.clear.toFixed(2)), score: Number(probe.score.toFixed(2)), point: probe.point.toArray().map(v => Number(v.toFixed(2))) };
+    });
+  },
+  settleCamera: () => {
+    camOffset = { yaw: 0, pitch: 0 };
+    const solved = solveCamera(view.yaw, view.pitch, view.distance, 1.0);
+    const d = solved.point.distanceTo(cameraLook);
+    const scale = d > 0.001 ? clamp(solved.clear / d, 0.05, 1) : 1;
+    camPosition.copy(cameraLook).lerp(solved.point, scale);
+    camera.position.copy(camPosition);
+    camera.lookAt(cameraLook);
+    updateOccluders(0.6);
+    return { distance: camPosition.distanceTo(cameraLook), ghosted: (room?.breakables?.props ?? []).filter(prop => (prop.ghost ?? 0) > 0.05).map(prop => prop.label) };
+  },
+  renderInfo: () => ({ calls: renderer?.info.render.calls ?? 0, triangles: renderer?.info.render.triangles ?? 0 }),
   nearestWreck: () => {
     const list = (room?.breakables?.props ?? []).filter(prop => prop.wreck);
     if (!list.length) return null;
@@ -1212,6 +1306,29 @@ window.__afterbellDebug = {
   wreckInfo: () => window.__afterbellDebug.nearestWreck()?.wreck.info() ?? null,
   wreckOf: () => (room?.breakables ? room.breakables.props.filter(prop => prop.wreck).map(prop => prop.wreck.info()) : []),
   // 부위 하나를 지정해 정확히 때린다 — 검증에서 순서를 바꿔 가며 쓴다.
+  hitProp: (index, power = 1.35, tool = 'hammer') => {
+    const prop = room?.breakables?.props[index];
+    if (!prop) return null;
+    const point = prop.strikePoint(player.x, player.z);
+    const normal = new THREE.Vector3(player.x - prop.center.x, 0.35, player.z - prop.center.z).normalize();
+    return room.breakables.strike(prop, point, normal, prop.hitMeshes[0], power, tool);
+  },
+  propIndex: label => (room?.breakables?.props ?? []).findIndex(prop => prop.label === label),
+  blocked: (x, z) => blocked(x, z),
+  blockers: (x, z) => colliders().filter(c => x > c.minX - 0.34 && x < c.maxX + 0.34 && z > c.minZ - 0.34 && z < c.maxZ + 0.34).map(c => c.breakable?.label ?? 'wall'),
+  cameraDistance: () => camPosition.distanceTo(cameraLook),
+  ghosted: () => (room?.breakables?.props ?? []).filter(prop => (prop.ghost ?? 0) > 0.05).map(prop => prop.label),
+  characterScreen: () => {
+    const world = new THREE.Vector3(player.x, 0.7, player.z);
+    camera.updateMatrixWorld(true);
+    const projected = world.clone().project(camera);
+    return {
+      x: Math.round((projected.x * 0.5 + 0.5) * innerWidth),
+      y: Math.round((-projected.y * 0.5 + 0.5) * innerHeight),
+      visible: projected.z < 1 && Math.abs(projected.x) < 1 && Math.abs(projected.y) < 1,
+      distance: Number(camPosition.distanceTo(cameraLook).toFixed(2)),
+    };
+  },
   hitPart: (id, power = 1.35, tool = 'hammer') => {
     const prop = window.__afterbellDebug.nearestWreck();
     if (!prop) return null;

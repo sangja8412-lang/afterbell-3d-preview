@@ -2,8 +2,8 @@
 // 정상 → 외관 손상 → 기능 이상 → 부품 탈락 → 최종 붕괴.
 // 때린 부위만 따로 망가지고, 어디부터 부수는지에 따라 중간 모습과 떨어지는 부품이 달라진다.
 
-import { sfx } from './audio.js?v=20261202b';
-import { makeModelYKit } from './rooms.js?v=20261202b';
+import { sfx } from './audio.js?v=20261202c';
+import { makeModelYKit } from './rooms.js?v=20261202c';
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const rnd = (a, b) => a + Math.random() * (b - a);
@@ -100,6 +100,52 @@ function scuffTexture(THREE) {
         y += rnd(-24, 24);
         ctx.lineTo(x, y);
       }
+      ctx.stroke();
+    }
+  });
+}
+
+// 잔불 연기 — 붕괴 뒤 피어오르는 회색 연기
+function smokeTexture(THREE) {
+  return canvasTexture(THREE, 96, 96, (ctx, w, h) => {
+    const grad = ctx.createRadialGradient(w / 2, h / 2, 2, w / 2, h / 2, w / 2);
+    grad.addColorStop(0, 'rgba(120,112,104,0.55)');
+    grad.addColorStop(0.55, 'rgba(86,80,74,0.3)');
+    grad.addColorStop(1, 'rgba(60,56,52,0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, w, h);
+  });
+}
+
+// 불에 그을린 자리 — 검게 타들어간 가장자리와 재
+function scorchTexture(THREE) {
+  return canvasTexture(THREE, 256, 256, (ctx, w, h) => {
+    ctx.clearRect(0, 0, w, h);
+    const grad = ctx.createRadialGradient(w / 2, h / 2, 6, w / 2, h / 2, w / 2);
+    grad.addColorStop(0, 'rgba(8,7,6,0.92)');
+    grad.addColorStop(0.42, 'rgba(14,12,10,0.78)');
+    grad.addColorStop(0.7, 'rgba(38,30,24,0.42)');
+    grad.addColorStop(1, 'rgba(60,48,38,0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.ellipse(w / 2, h / 2, w * 0.5, h * 0.44, 0, 0, Math.PI * 2);
+    ctx.fill();
+    for (let i = 0; i < 40; i += 1) {
+      const a = Math.random() * Math.PI * 2;
+      const r = w * (0.16 + Math.random() * 0.3);
+      ctx.fillStyle = `rgba(${50 + Math.random() * 40},${36 + Math.random() * 28},${26 + Math.random() * 20},${0.18 + Math.random() * 0.3})`;
+      ctx.beginPath();
+      ctx.arc(w / 2 + Math.cos(a) * r, h / 2 + Math.sin(a) * r, rnd(1.5, 7), 0, Math.PI * 2);
+      ctx.fill();
+    }
+    for (let i = 0; i < 9; i += 1) {
+      ctx.strokeStyle = `rgba(12,10,9,${0.45 + Math.random() * 0.4})`;
+      ctx.lineWidth = rnd(1, 3);
+      let x = w / 2 + rnd(-30, 30);
+      let y = h / 2 + rnd(-30, 30);
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      for (let k = 0; k < 4; k += 1) { x += rnd(-40, 40); y += rnd(-40, 40); ctx.lineTo(x, y); }
       ctx.stroke();
     }
   });
@@ -263,8 +309,8 @@ export function buildWreck(THREE, options = {}) {
     return part;
   }
 
-  function tween(duration, step, done) {
-    tweens.push({ t: 0, duration: Math.max(0.001, duration), step, done });
+  function tween(duration, step, done, delay = 0) {
+    tweens.push({ t: 0, delay, duration: Math.max(0.001, duration), step, done });
   }
 
   function detach(object, { velocity = [0, 1, 0], spin = [0, 0, 0], radius = 0.14 } = {}) {
@@ -496,12 +542,14 @@ export function buildWreck(THREE, options = {}) {
 
   // 바퀴 — 하나씩 빠지고 그 코너가 주저앉는다.
   const wheels = [];
+  const wells = [];
   for (const [sx, sz] of [[-1, 1], [1, 1], [-1, -1], [1, -1]]) {
     // 휠하우스 — 차체 옆면에 검은 아치를 그려 바퀴가 들어갈 자리를 만든다.
     const well = new THREE.Mesh(new THREE.CircleGeometry(0.44, 22), M.bay);
     well.position.set(sx * 0.948, 0.39, sz * 1.44);
     well.rotation.y = sx > 0 ? Math.PI / 2 : -Math.PI / 2;
     shell.add(well);
+    wells.push(well);
 
     const wheel = new THREE.Group();
     wheel.position.set(sx * 0.875, 0.375, sz * 1.44);
@@ -518,6 +566,96 @@ export function buildWreck(THREE, options = {}) {
     wheel.add(tire, rim, face, hub);
     shell.add(wheel);
     wheels.push({ sx, sz, wheel, tire, rim, hub, face, dent: makeDentable(tire, 0.3) });
+  }
+
+  /* ------------------------- 최종 붕괴 뒤 남는 섀시 ------------------------- */
+
+  // 4단계에서 껍데기가 전부 뜯겨 나가면 이 바닥 프레임만 남는다.
+  const chassis = new THREE.Group();
+  chassis.visible = false;
+  const frameMat = new THREE.MeshStandardMaterial({ color: 0x3b434a, roughness: 0.68, metalness: 0.7 });
+  const burntMat = new THREE.MeshStandardMaterial({ color: 0x14110f, roughness: 0.95, metalness: 0.24 });
+  const panMesh = box(THREE, 1.76, 0.1, 4.34, frameMat);
+  panMesh.position.set(0, 0.46, 0);
+  chassis.add(panMesh);
+  for (const side of [-1, 1]) {
+    const sill = box(THREE, 0.12, 0.16, 3.7, frameMat);
+    sill.position.set(side * 0.79, 0.52, -0.1);
+    chassis.add(sill);
+    const rail = box(THREE, 0.1, 0.13, 4.5, frameMat);
+    rail.position.set(side * 0.72, 0.38, 0);
+    chassis.add(rail);
+  }
+  for (const z of [-1.9, -0.95, 0, 0.95, 1.9]) {
+    const cross = box(THREE, 1.56, 0.09, 0.12, frameMat);
+    cross.position.set(0, 0.4, z);
+    chassis.add(cross);
+  }
+  // 배터리 팩 — 바닥 아래 검게 그을린 덩어리
+  const batteryPack = box(THREE, 1.3, 0.18, 2.9, burntMat);
+  batteryPack.position.set(0, 0.33, -0.1);
+  chassis.add(batteryPack);
+  // 앞·뒤 서브프레임과 모터 마운트
+  for (const z of [1.95, -1.95]) {
+    const sub = box(THREE, 1.44, 0.1, 0.5, frameMat);
+    sub.position.set(0, 0.42, z);
+    chassis.add(sub);
+  }
+  const motorMount = box(THREE, 0.74, 0.24, 0.5, burntMat);
+  motorMount.position.set(0, 0.38, -1.55);
+  chassis.add(motorMount);
+  for (const [sx, sz] of [[-1, 1], [1, 1], [-1, -1], [1, -1]]) {
+    const axle = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 1.55, 12), frameMat);
+    axle.rotation.z = Math.PI / 2;
+    axle.position.set(0, 0.375, sz * 1.44);
+    chassis.add(axle);
+    const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.19, 0.05, 16), burntMat);
+    disc.rotation.z = Math.PI / 2;
+    disc.position.set(sx * 0.66, 0.375, sz * 1.44);
+    chassis.add(disc);
+    const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.075, 0.16, 12), frameMat);
+    hub.rotation.z = Math.PI / 2;
+    hub.position.set(sx * 0.72, 0.375, sz * 1.44);
+    chassis.add(hub);
+  }
+  // 그을은 자국 — 섀시 위 검은 반점
+  const scorchMap = scorchTexture(THREE);
+  for (let i = 0; i < 4; i += 1) {
+    const stain = new THREE.Mesh(
+      new THREE.PlaneGeometry(rnd(0.7, 1.4), rnd(0.7, 1.4)),
+      new THREE.MeshBasicMaterial({ map: scorchMap, transparent: true, opacity: 0.72, depthWrite: false, toneMapped: false }),
+    );
+    stain.rotation.x = -Math.PI / 2;
+    stain.position.set(rnd(-0.5, 0.5), 0.515, rnd(-1.8, 1.8));
+    chassis.add(stain);
+  }
+  group.add(chassis);
+
+  // 바닥에 남는 검댕이와 그을린 자리
+  const groundScorch = new THREE.Mesh(
+    new THREE.PlaneGeometry(6.2, 7.4),
+    new THREE.MeshBasicMaterial({
+      map: scorchTexture(THREE), transparent: true, opacity: 0.96, depthWrite: false, toneMapped: false,
+      polygonOffset: true, polygonOffsetFactor: -2,
+    }),
+  );
+  groundScorch.rotation.x = -Math.PI / 2;
+  groundScorch.position.set(0, 0.035, 0);
+  groundScorch.visible = false;
+  group.add(groundScorch);
+
+  // 잔불 연기 — 붕괴 뒤 잠깐 피어오른다
+  const smokeMap = smokeTexture(THREE);
+  const puffs = [];
+  function puff(x, y, z, scale = 1.2, life = 2.2) {
+    const sprite = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: smokeMap, transparent: true, depthWrite: false, opacity: 0.55, color: 0xffffff,
+    }));
+    sprite.position.set(x, y, z);
+    sprite.scale.setScalar(scale);
+    sprite.renderOrder = 3;
+    group.add(sprite);
+    puffs.push({ sprite, life, max: life, vy: rnd(0.35, 0.75), grow: rnd(0.5, 1.1) });
   }
 
   /* ------------------------------ 부위 정의 ------------------------------ */
@@ -697,8 +835,9 @@ export function buildWreck(THREE, options = {}) {
         toast('🪛 범퍼가 축 처졌어요');
       } else if (part.kind === 'rubber') {
         tween(0.5, p => { part.wheel.wheel.scale.set(1.06, 0.8, 1.06); });
+        part.wheel.wobble = 1;
         wheelSag[part.id.slice(5)] = 0.06;
-        toast('🛞 바퀴가 펑크 났어요');
+        toast('🛞 바퀴가 펑크 나서 덜컹거려요');
       }
     } else if (part.stage >= 3) {
       detachStage(part, worldPoint, worldNormal, power);
@@ -835,26 +974,175 @@ export function buildWreck(THREE, options = {}) {
   /* ------------------------------- 붕괴 ------------------------------- */
 
   const baseTilt = { x: 0, z: 0 };
+  let revealed = false;
+  const fireGlow = new THREE.PointLight(0xff7a2e, 0, 6, 2);
+  fireGlow.position.set(0, 0.7, 0);
+  group.add(fireGlow);
+
+  // 예약 실행 — 부품이 시차를 두고 떨어져 나가도록
+  function after(delay, run) {
+    tween(Math.max(0.02, delay), () => {}, run);
+  }
+
+  // 껍데기를 걷어 내고 바닥 섀시와 그을린 자국만 남긴다.
+  function revealChassis() {
+    if (revealed) return;
+    revealed = true;
+    const at = shell.localToWorld(new THREE.Vector3(0, 0.7, 0));
+    burst(at, new THREE.Vector3(0, 1, 0), 30, [0.55, 0.5, 0.44], 1.5);
+    if (!reduced) { fx?.shake(0.5); try { navigator.vibrate?.(30); } catch {} }
+    sfx.smashMetalBreak?.();
+    shell.visible = false;
+    bodyPart.done = true;
+    bodyPart.stage = 3;
+    chassis.visible = true;
+    groundScorch.visible = true;
+    fireGlow.intensity = 16;
+    for (let i = 0; i < 16; i += 1) {
+      const a = Math.random() * Math.PI * 2;
+      const r = Math.random() * 1.5;
+      puff(Math.cos(a) * r, rnd(0.35, 0.85), Math.sin(a) * r * 1.9, rnd(0.9, 1.9), rnd(1.6, 2.9));
+    }
+    toast('🛠️ 차체가 납작하게 으스러지고, 바닥 섀시와 그을린 자국만 남았어요');
+    after(0.25, () => burst(shell.localToWorld(new THREE.Vector3(0, 0.4, 0)), new THREE.Vector3(0, 1, 0), 10, [1, 0.52, 0.2], 0.9));
+    after(0.7, () => burst(shell.localToWorld(new THREE.Vector3(0.2, 0.35, -0.4)), new THREE.Vector3(0, 1, 0), 8, [1, 0.45, 0.16], 0.7));
+  }
 
   function collapse() {
     if (collapsed) return;
     collapsed = true;
+    stage = 4;
+    document.dispatchEvent(new CustomEvent('afterbell:wreck-stage', {
+      detail: { stage: 4, label: WRECK_STAGES[4], damage: Math.round(damage() * 100) },
+    }));
     sfx.collapse?.();
-    burst(shell.localToWorld(new THREE.Vector3(0, 1.2, 0)), new THREE.Vector3(0, 1, 0), 30, [1, 0.8, 0.45], 1.6);
+    const origin = shell.localToWorld(new THREE.Vector3(0, 1.05, 0));
+    burst(origin, new THREE.Vector3(0, 1, 0), 46, [1, 0.76, 0.42], 2.1);
+    fx?.flash(origin, 1.6);
     if (!reduced) {
-      fx?.shake(0.85);
-      try { navigator.vibrate?.([26, 60, 40]); } catch {}
+      fx?.shake(1.05);
+      try { navigator.vibrate?.([32, 60, 40, 50, 60]); } catch {}
     }
-    roofDent.dent(new THREE.Vector3(0, 0, 0), 0.12, 0.75);
-    tween(reduced ? 0.01 : 0.9, p => {
-      const ease = 1 - Math.pow(1 - p, 2);
-      shell.position.y = -0.17 * ease;
-      shell.rotation.z = baseTilt.z + 0.05 * ease;
-      shell.rotation.x = baseTilt.x - 0.035 * ease;
-      roof.rotation.x = 0.16 * ease;
-      roof.position.y = 1.598 - 0.06 * ease;
+
+    // 1) 유리 네 장 모두 산산조각 — 파편이 사방으로
+    for (const part of [windshieldPart, rearGlassPart, glassLPart, glassRPart]) {
+      if (part.done) continue;
+      part.done = true;
+      part.stage = 3;
+      part.pane.visible = false;
+      const spot = paneCenter(part.pane);
+      shards(spot, 22, 0xd8ecff);
+      burst(spot, new THREE.Vector3(0, 1, 0), 16, [0.78, 0.94, 1], 1.3);
+    }
+    sfx.smashSiliconBreak?.();
+
+    // 2) 바퀴 네 개 — 시차를 두고 튕겨 나가 바닥을 굴러간다
+    wheelParts.forEach((part, i) => {
+      if (part.done) return;
+      part.done = true;
+      part.stage = 3;
+      const wheel = part.wheel;
+      const corner = shell.localToWorld(part.center.clone());
+      after(0.04 + i * 0.09, () => {
+        detach(wheel.wheel, {
+          velocity: [wheel.sx * 3.3, 2.6, wheel.sz * 1.4 + rnd(-0.6, 0.6)],
+          spin: [5.5, 3.4, 4.6], radius: 0.375,
+        });
+        burst(corner, new THREE.Vector3(0, 1, 0), 14, [0.78, 0.78, 0.8], 1.2);
+        sfx.smashRubberBreak?.();
+      });
     });
-    toast('💥 폐차가 최종 붕괴했어요! 🔄 다시 채우기로 되살릴 수 있어요');
+
+    // 3) 문 · 범퍼 · 보닛 · 헤드라이트 — 남은 부품 전부 날아간다
+    doorParts.forEach((part, i) => {
+      if (part.done) return;
+      part.done = true;
+      part.stage = 3;
+      const door = part.door;
+      after(0.1 + i * 0.1, () => {
+        if (door.hinge.parent === shell) {
+          detach(door.hinge, {
+            velocity: [door.side * (2.6 + rnd(0, 0.8)), 1.9, rnd(0.4, 1.6)],
+            spin: [2.4, 3.8, 1.8], radius: 0.16,
+          });
+        }
+        burst(shell.localToWorld(part.center.clone()), new THREE.Vector3(door.side, 0.4, 0), 14, [0.9, 0.86, 0.72], 1.4);
+        sfx.smashBumper?.();
+      });
+    });
+    for (const part of [bumperFParts, bumperRParts]) {
+      if (part.done) continue;
+      part.done = true;
+      part.stage = 3;
+      const bumper = part.bumper;
+      after(0.14 + (bumper.side > 0 ? 0 : 0.08), () => {
+        detach(bumper.group, {
+          velocity: [rnd(-0.7, 0.7), 1.7, bumper.side * 3.1],
+          spin: [3.4, rnd(-1.4, 1.4), 2.2], radius: 0.18,
+        });
+        burst(shell.localToWorld(part.center.clone()), new THREE.Vector3(0, 0.4, bumper.side), 14, [0.9, 0.86, 0.74], 1.4);
+        sfx.smashBumper?.();
+      });
+    }
+    if (!bonnetPart.done) {
+      bonnetPart.done = true;
+      bonnetPart.stage = 3;
+      bayGroup.visible = true;
+      after(0.22, () => {
+        detach(bonnet, { velocity: [0, 2.8, -2.2], spin: [3.8, 0.9, 2.4], radius: 0.12 });
+        burst(shell.localToWorld(new THREE.Vector3(0, 1.2, 1.5)), new THREE.Vector3(0, 1, 0), 18, [0.9, 0.85, 0.7], 1.5);
+        sfx.smashBumper?.();
+      });
+    }
+    for (const part of headParts) {
+      if (part.done) continue;
+      part.done = true;
+      part.stage = 3;
+      part.lamp.lens.material = M.lensDead;
+      part.lamp.glow.material.opacity = 0;
+      const lens = part.lamp.lens;
+      const side = part.lamp.side;
+      after(0.08, () => detach(lens, { velocity: [side * 1.6, 1.8, 2.0], spin: [5, 2.4, 4], radius: 0.05 }));
+    }
+
+    // 4) 지붕·필러가 와다닥 납작하게 으스러지고 옆면도 크게 찌그러진다
+    roofDent.dent(new THREE.Vector3(0, 0, 0), 0.14, 0.8);
+    for (let i = 0; i < 5; i += 1) {
+      bodyDent.dent(new THREE.Vector3(rnd(-0.75, 0.75), rnd(0.25, 0.8), rnd(-1.7, 1.8)), 0.08, 0.46);
+    }
+    // 바닥으로 퍼지는 먼지 고리 — 붕괴의 무게를 보여 준다
+    const dust = new THREE.Mesh(
+      new THREE.RingGeometry(0.7, 1.15, 44),
+      new THREE.MeshBasicMaterial({ color: 0x8d8276, transparent: true, opacity: 0.5, depthWrite: false, side: THREE.DoubleSide }),
+    );
+    dust.rotation.x = -Math.PI / 2;
+    dust.position.y = 0.05;
+    group.add(dust);
+    tween(reduced ? 0.02 : 1.15, p => {
+      dust.scale.setScalar(1 + p * 4.4);
+      dust.material.opacity = 0.5 * (1 - p);
+    }, () => { group.remove(dust); dust.geometry.dispose(); dust.material.dispose(); });
+    // 네 모서리에서 튀는 파편
+    for (const [sx, sz] of [[-1, 1], [1, 1], [-1, -1], [1, -1]]) {
+      shards(shell.localToWorld(new THREE.Vector3(sx * 0.8, 0.9, sz * 1.5)), 7, 0xc8d2da);
+    }
+    tween(reduced ? 0.02 : 1.55, p => {
+      const ease = 1 - Math.pow(1 - p, 2.4);
+      roof.position.y = 1.598 - 0.63 * ease;
+      roof.scale.y = 1 - 0.84 * ease;
+      roof.rotation.x = 0.05 * ease;
+      roof.rotation.z = 0.1 * ease;
+      cabin.scale.y = 1 - 0.55 * ease;
+      shell.scale.y = 1 - 0.36 * ease;
+      shell.scale.x = 1 - 0.07 * ease;
+      shell.scale.z = 1 - 0.05 * ease;
+      shell.position.y = -0.16 * ease;
+      shell.rotation.z = baseTilt.z + 0.055 * ease;
+      shell.rotation.x = baseTilt.x - 0.032 * ease;
+      interior.scale.y = 1 - 0.45 * ease;
+    }, revealChassis);
+
+    toast('💥 폐차가 최종 붕괴! 바퀴·문·범퍼·지붕이 전부 날아가고 있어요 — 🔄 다시 채우기로 되살릴 수 있어요');
   }
 
   /* ------------------------------- 타격 ------------------------------- */
@@ -961,10 +1249,27 @@ export function buildWreck(THREE, options = {}) {
     time += dt;
     for (let i = tweens.length - 1; i >= 0; i -= 1) {
       const animation = tweens[i];
+      if (animation.delay > 0) {
+        animation.delay -= dt;
+        continue;
+      }
       animation.t += dt;
       const p = Math.min(1, animation.t / animation.duration);
       animation.step(p);
       if (p >= 1) { tweens.splice(i, 1); animation.done?.(); }
+    }
+    if (fireGlow.intensity > 0) fireGlow.intensity = Math.max(0, fireGlow.intensity - dt * 5.5);
+    for (let i = puffs.length - 1; i >= 0; i -= 1) {
+      const cloud = puffs[i];
+      cloud.life -= dt;
+      cloud.sprite.position.y += cloud.vy * dt;
+      cloud.sprite.scale.addScalar(cloud.grow * dt);
+      cloud.sprite.material.opacity = 0.5 * Math.max(0, cloud.life / cloud.max);
+      if (cloud.life <= 0) {
+        group.remove(cloud.sprite);
+        cloud.sprite.material.dispose();
+        puffs.splice(i, 1);
+      }
     }
 
     // 헤드라이트 — 손상되면 깜빡이고, 빠지면 꺼진다.
@@ -984,6 +1289,13 @@ export function buildWreck(THREE, options = {}) {
       const on = Math.sin(time * rate + lamp.seed) > (part.stage === 1 ? -0.55 : 0.35);
       lamp.lensMat.color.setHex(on ? 0xf2fbff : 0x6f7d86);
       lamp.glow.material.opacity = on ? 0.5 : 0.02;
+    }
+
+    // 펑크 난 바퀴는 축에서 덜컹거린다.
+    for (const wheel of wheels) {
+      if (!wheel.wobble) continue;
+      wheel.wheel.rotation.x = Math.sin(time * 17 + wheel.sx + wheel.sz) * 0.06 * wheel.wobble;
+      wheel.wheel.rotation.z = Math.sin(time * 13 + wheel.sz) * 0.03 * wheel.wobble;
     }
 
     // 바퀴 펑크·탈락 → 그 코너가 내려앉는다.
@@ -1022,12 +1334,23 @@ export function buildWreck(THREE, options = {}) {
     }
     stage = 0;
     collapsed = false;
+    revealed = false;
     lastPart = null;
     wheelSag = { FL: 0, FR: 0, RL: 0, RR: 0 };
     baseTilt.x = 0;
     baseTilt.z = 0;
     shell.position.set(0, 0, 0);
     shell.rotation.set(0, 0, 0);
+    shell.scale.set(1, 1, 1);
+    shell.visible = true;
+    roof.scale.set(1, 1, 1);
+    cabin.scale.set(1, 1, 1);
+    interior.scale.set(1, 1, 1);
+    chassis.visible = false;
+    groundScorch.visible = false;
+    fireGlow.intensity = 0;
+    for (const cloud of puffs) { group.remove(cloud.sprite); cloud.sprite.material.dispose(); }
+    puffs.length = 0;
     tweens.length = 0;
     bodyDent.reset();
     roofDent.reset();
@@ -1036,6 +1359,8 @@ export function buildWreck(THREE, options = {}) {
     for (const wheel of wheels) {
       wheel.dent.reset();
       wheel.wheel.scale.set(1, 1, 1);
+      wheel.wheel.rotation.set(0, 0, 0);
+      wheel.wobble = 0;
     }
     bonnet.rotation.x = -0.045;
     bayGroup.visible = false;
@@ -1115,6 +1440,9 @@ export function buildWreck(THREE, options = {}) {
       stage,
       label: WRECK_STAGES[stage],
       damage: Number(damage().toFixed(3)),
+      collapsed,
+      chassis: chassis.visible,
+      shell: shell.visible,
       parts: parts.map(part => ({
         id: part.id, label: part.label, stage: part.stage, progress: Number(part.progress.toFixed(2)), done: part.done,
       })),

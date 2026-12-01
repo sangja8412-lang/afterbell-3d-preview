@@ -1,11 +1,12 @@
 // 부수기 시스템 — 방 안에 놓인 가구·장비를 캐릭터가 망치로 직접 부순다.
 // 부서진 상태는 이 화면의 3D 지오메트리에만 남는다(예약·커피·배지 저장은 건드리지 않는다).
 
-import { sfx } from './audio.js?v=20261202b';
-import { buildWreck } from './tesla.js?v=20261202b';
+import { sfx } from './audio.js?v=20261202c';
+import { buildWreck } from './tesla.js?v=20261202c';
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const rnd = (a, b) => a + Math.random() * (b - a);
+const josa = (word, pair) => pair[(word.charCodeAt(word.length - 1) - 0xac00) % 28 === 0 ? 1 : 0];
 
 export const BREAK_THEMES = {
   IREN: {
@@ -356,6 +357,42 @@ function createFx(THREE, parent) {
 
 /* ----------------------------- 찌그러짐 · 금 ----------------------------- */
 
+// 시야를 가리는 물체를 반투명하게 — 재질을 한 번만 복제해 다른 물건에 영향을 주지 않는다.
+function makeGhost(root) {
+  const entries = [];
+  let active = false;
+  function collect() {
+    const seen = new Set();
+    root.traverse(object => {
+      if (!object.isMesh || !object.material) return;
+      const list = Array.isArray(object.material) ? object.material : [object.material];
+      for (const material of list) {
+        if (!material || seen.has(material) || material.isSpriteMaterial) continue;
+        seen.add(material);
+        const clone = material.clone();
+        clone.transparent = true;
+        entries.push({ material, clone, baseOpacity: material.opacity ?? 1 });
+      }
+    });
+    const swap = material => entries.find(entry => entry.material === material)?.clone ?? material;
+    root.traverse(object => {
+      if (!object.isMesh || !object.material) return;
+      object.material = Array.isArray(object.material) ? object.material.map(swap) : swap(object.material);
+    });
+  }
+  return function setGhost(amount) {
+    const target = clamp(amount, 0, 1);
+    if (target <= 0.001 && !active) return;
+    if (target > 0.001 && !entries.length) collect();
+    active = target > 0.001;
+    for (const entry of entries) {
+      entry.clone.opacity = entry.baseOpacity * (1 - 0.86 * target);
+      entry.clone.depthWrite = target < 0.35;
+      entry.clone.transparent = true;
+    }
+  };
+}
+
 // 면이 넓은 메시를 맞은 자리 기준으로 움푹 눌러 넣는다.
 function makeDentable(mesh, { radius = 0.3, depth = 0.045 } = {}) {
   const geometry = mesh.geometry;
@@ -498,7 +535,7 @@ function buildRack(THREE, M, opts = {}) {
   }
   const dentables = [makeDentable(door, { radius: 0.3, depth: 0.055 }), makeDentable(group.children[1], { radius: 0.32, depth: 0.04 })];
   return {
-    ...base('metal', opts.label ?? '서버 랙', opts.threshold ?? 4, 'topple'),
+    ...base('metal', opts.label ?? '서버 랙', opts.threshold ?? 6, 'topple'),
     group,
     hitMeshes: [door, group.children[1]],
     dentables,
@@ -520,7 +557,7 @@ function buildMonitor(THREE, M, opts = {}) {
   screen.position.set(0, 0.44, 0.033);
   group.add(screen);
   return {
-    ...base('glass', opts.label ?? '모니터', opts.threshold ?? 4, 'shatter'),
+    ...base('glass', opts.label ?? '모니터', opts.threshold ?? 5, 'shatter'),
     group,
     hitMeshes: [screen, bezel, stand],
     dentables: [makeDentable(bezel, { radius: 0.22, depth: 0.03 })],
@@ -539,7 +576,7 @@ function buildDesk(THREE, M, opts = {}) {
   meshBox(THREE, group, 1.5, 0.3, 0.06, M.steel, 0, 0.55, -0.34);
   meshBox(THREE, group, 0.4, 0.12, 0.3, M.dark, 0.5, 0.83, 0.1);
   return {
-    ...base('wood', opts.label ?? '책상', opts.threshold ?? 5, 'collapse'),
+    ...base('wood', opts.label ?? '책상', opts.threshold ?? 6, 'collapse'),
     group,
     hitMeshes: [top],
     dentables: [makeDentable(top, { radius: 0.32, depth: 0.05 })],
@@ -559,7 +596,7 @@ function buildChair(THREE, M, opts = {}) {
     foot.rotation.y = -angle;
   }
   return {
-    ...base('metal', opts.label ?? '의자', opts.threshold ?? 4, 'topple'),
+    ...base('metal', opts.label ?? '의자', opts.threshold ?? 5, 'topple'),
     group,
     hitMeshes: [seat, back],
     dentables: [makeDentable(seat, { radius: 0.2, depth: 0.03 }), makeDentable(back, { radius: 0.2, depth: 0.035 })],
@@ -581,7 +618,7 @@ function buildCabinet(THREE, M, opts = {}) {
     meshBox(THREE, group, 0.86, 0.012, 0.008, M.dark, 0, 0.53 + i * 0.4, 0.295, { cast: false });
   }
   return {
-    ...base('metal', opts.label ?? '캐비닛', opts.threshold ?? 5, 'topple'),
+    ...base('metal', opts.label ?? '캐비닛', opts.threshold ?? 6, 'topple'),
     group,
     hitMeshes: [front],
     dentables: [makeDentable(front, { radius: 0.26, depth: 0.045 })],
@@ -603,7 +640,7 @@ function buildCrate(THREE, M, opts = {}) {
     meshBox(THREE, group, 0.06, tall, 0.06, M.woodDark, 0.34, tall / 2, 0.3);
   }
   return {
-    ...base(opts.cardboard ? 'rubber' : 'wood', opts.label ?? (opts.cardboard ? '종이 박스' : '나무 상자'), opts.threshold ?? 3, 'scatter'),
+    ...base(opts.cardboard ? 'rubber' : 'wood', opts.label ?? (opts.cardboard ? '종이 박스' : '나무 상자'), opts.threshold ?? 4, 'scatter'),
     group,
     hitMeshes: [body, band],
     dentables: [makeDentable(body, { radius: 0.26, depth: 0.06 })],
@@ -619,7 +656,7 @@ function buildCassette(THREE, M, opts = {}) {
   }
   const lid = meshBox(THREE, group, 0.46, 0.04, 0.38, M.glass, 0, 0.35, 0);
   return {
-    ...base('silicon', opts.label ?? '웨이퍼 카세트', opts.threshold ?? 3, 'scatter'),
+    ...base('silicon', opts.label ?? '웨이퍼 카세트', opts.threshold ?? 4, 'scatter'),
     group,
     hitMeshes: [body, lid],
     dentables: [makeDentable(body, { radius: 0.18, depth: 0.04 })],
@@ -640,7 +677,7 @@ function buildWaferStand(THREE, M, opts = {}) {
     wafers.push(wafer);
   }
   return {
-    ...base('silicon', opts.label ?? '웨이퍼 보트', opts.threshold ?? 4, 'shatter'),
+    ...base('silicon', opts.label ?? '웨이퍼 보트', opts.threshold ?? 5, 'shatter'),
     group,
     hitMeshes: [...wafers, group.children[1]],
     dentables: [],
@@ -689,7 +726,7 @@ function buildMachine(THREE, M, opts = {}) {
   group.add(warn);
   meshBox(THREE, group, 0.5, 0.06, 0.34, M.steelDark, 0.2, 1.94, 0.2, { cast: false });
   return {
-    ...base('metal', opts.label ?? '검사 장비', opts.threshold ?? 7, 'topple'),
+    ...base('metal', opts.label ?? '검사 장비', opts.threshold ?? 9, 'topple'),
     group,
     hitMeshes: [body, screen, glass],
     dentables: [makeDentable(body, { radius: 0.42, depth: 0.05 })],
@@ -706,7 +743,7 @@ function buildCylinder(THREE, M, opts = {}) {
   meshCylinder(THREE, group, 0.03, 0.03, 0.14, M.steel, 0, 1.32, 0, { segments: 8 });
   meshBox(THREE, group, 0.14, 0.06, 0.04, M.hazard, 0, 1.05, 0.19, { cast: false });
   return {
-    ...base('metal', opts.label ?? '가스 실린더', opts.threshold ?? 4, 'topple'),
+    ...base('metal', opts.label ?? '가스 실린더', opts.threshold ?? 5, 'topple'),
     group,
     hitMeshes: [body],
     dentables: [makeDentable(body, { radius: 0.3, depth: 0.05 })],
@@ -726,7 +763,7 @@ function buildDrum(THREE, M, opts = {}) {
   }
   meshCylinder(THREE, group, 0.335, 0.335, 0.03, M.steelDark, 0, 0.93, 0);
   return {
-    ...base('metal', opts.label ?? '드럼통', opts.threshold ?? 5, 'topple'),
+    ...base('metal', opts.label ?? '드럼통', opts.threshold ?? 7, 'topple'),
     group,
     hitMeshes: [body],
     dentables: [makeDentable(body, { radius: 0.32, depth: 0.055 })],
@@ -745,7 +782,7 @@ function buildCart(THREE, M, opts = {}) {
   meshBox(THREE, group, 0.24, 0.12, 0.3, M.wood, -0.16, 0.93, 0);
   const top = group.children[0];
   return {
-    ...base('metal', opts.label ?? '공구 카트', opts.threshold ?? 4, 'scatter'),
+    ...base('metal', opts.label ?? '공구 카트', opts.threshold ?? 6, 'scatter'),
     group,
     hitMeshes: [top, group.children[1], group.children[8] ?? top],
     dentables: [makeDentable(top, { radius: 0.28, depth: 0.04 })],
@@ -764,7 +801,7 @@ function buildTires(THREE, M, opts = {}) {
     meshes.push(rim);
   }
   return {
-    ...base('rubber', opts.label ?? '타이어 더미', opts.threshold ?? 4, 'scatter'),
+    ...base('rubber', opts.label ?? '타이어 더미', opts.threshold ?? 6, 'scatter'),
     group,
     hitMeshes: meshes,
     dentables: [],
@@ -776,7 +813,7 @@ function buildTires(THREE, M, opts = {}) {
 
 function buildCharger(THREE, M, opts = {}) {
   const group = new THREE.Group();
-  const shell = new THREE.MeshStandardMaterial({ color: 0xdfe3e6, roughness: 0.34, metalness: 0.5 });
+  const shell = new THREE.MeshStandardMaterial({ color: opts.color ?? 0xdfe3e6, roughness: 0.34, metalness: 0.5 });
   const body = meshBox(THREE, group, 0.36, 1.46, 0.3, shell, 0, 0.73, 0, { segments: [2, 4, 2] });
   meshBox(THREE, group, 0.42, 0.09, 0.36, M.steelDark, 0, 0.05, 0);
   const glow = new THREE.Mesh(new THREE.PlaneGeometry(0.22, 0.9), M.accentMat);
@@ -788,11 +825,131 @@ function buildCharger(THREE, M, opts = {}) {
   cable.rotation.y = Math.PI / 2;
   group.add(cable);
   return {
-    ...base('metal', opts.label ?? '슈퍼차저', opts.threshold ?? 6, 'topple'),
+    ...base('metal', opts.label ?? '슈퍼차저', opts.threshold ?? 8, 'topple'),
     group,
     hitMeshes: [body, glow],
     dentables: [makeDentable(body, { radius: 0.26, depth: 0.045 })],
     size: { w: 0.46, d: 0.4, h: 1.5 },
+  };
+}
+
+// 폐차에서 뜯어다 놓은 문 · 범퍼 · 보닛 — 차와 같은 페인트로 만든 낱개 부품.
+function buildLoosePart(THREE, M, opts = {}) {
+  const group = new THREE.Group();
+  const kind = opts.part ?? 'door';
+  const paint = new THREE.MeshPhysicalMaterial({
+    color: opts.color ?? 0x8f2f2f, metalness: 0.5, roughness: 0.32, clearcoat: 0.9, clearcoatRoughness: 0.12, envMapIntensity: 1.4,
+  });
+  let main;
+  if (kind === 'bumper') {
+    main = meshBox(THREE, group, 1.82, 0.26, 0.3, paint, 0, 0.34, 0, { segments: [6, 2, 2] });
+    meshBox(THREE, group, 1.58, 0.09, 0.2, M.chrome, 0, 0.2, 0.02, { cast: false });
+    for (const sx of [-0.62, 0.62]) meshBox(THREE, group, 0.2, 0.11, 0.05, M.lensDead, sx, 0.36, 0.17, { cast: false });
+  } else if (kind === 'hood') {
+    main = meshBox(THREE, group, 1.6, 0.07, 1.24, paint, 0, 0.42, 0, { segments: [8, 1, 8] });
+    group.rotation.x = -0.34;
+    main.position.y = 0.52;
+    meshBox(THREE, group, 0.06, 0.06, 1.1, M.dark, -0.7, 0.52, 0, { cast: false });
+  } else {
+    main = meshBox(THREE, group, 1.34, 0.72, 0.075, paint, 0, 0.62, 0, { segments: [8, 6, 1] });
+    group.rotation.z = 0.16;
+    meshBox(THREE, group, 0.22, 0.05, 0.04, M.chrome, 0.4, 0.78, 0.05, { cast: false });
+    const glass = new THREE.Mesh(new THREE.PlaneGeometry(1.16, 0.5), M.glass);
+    glass.position.set(0, 0.88, 0.045);
+    group.add(glass);
+  }
+  return {
+    ...base('car', opts.label ?? (kind === 'bumper' ? '뜯긴 범퍼' : kind === 'hood' ? '뜯긴 보닛' : '뜯긴 문'), opts.threshold ?? (kind === 'bumper' ? 4 : 5), 'collapse'),
+    group,
+    hitMeshes: [main, ...group.children],
+    dentables: [makeDentable(main, { radius: 0.34, depth: 0.025 })],
+    panels: group.children.filter(child => child !== main),
+    size: kind === 'door' ? { w: 1.4, d: 0.24, h: 1.3 } : kind === 'hood' ? { w: 1.62, d: 1.26, h: 0.8 } : { w: 1.86, d: 0.34, h: 0.56 },
+  };
+}
+
+// 테슬라 배터리 팩 — 두꺼운 금속 케이스에 주황 케이블.
+function buildBattery(THREE, M, opts = {}) {
+  const group = new THREE.Group();
+  const caseMat = new THREE.MeshStandardMaterial({ color: opts.color ?? 0x2b3138, roughness: 0.48, metalness: 0.62 });
+  const body = meshBox(THREE, group, 1.22, 0.34, 0.82, caseMat, 0, 0.2, 0, { segments: [4, 2, 3] });
+  meshBox(THREE, group, 1.26, 0.06, 0.86, M.steelDark, 0, 0.4, 0, { cast: false });
+  for (const sx of [-0.34, 0.34]) {
+    const cable = new THREE.Mesh(new THREE.TorusGeometry(0.14, 0.022, 6, 14, Math.PI), new THREE.MeshStandardMaterial({ color: 0xd5742a, roughness: 0.6, metalness: 0.2 }));
+    cable.position.set(sx, 0.46, 0.2);
+    cable.rotation.set(0, Math.PI / 2, 0);
+    group.add(cable);
+  }
+  meshBox(THREE, group, 0.34, 0.07, 0.02, M.hazard, 0.36, 0.24, 0.415, { cast: false });
+  meshBox(THREE, group, 0.1, 0.05, 0.03, new THREE.MeshBasicMaterial({ color: 0xff5a3c, toneMapped: false }), -0.4, 0.3, 0.42, { cast: false });
+  return {
+    ...base('metal', opts.label ?? '배터리 팩', opts.threshold ?? 6, 'shatter'),
+    group,
+    hitMeshes: [body, group.children[1]],
+    dentables: [makeDentable(body, { radius: 0.36, depth: 0.045 })],
+    size: { w: 1.28, d: 0.88, h: 0.48 },
+  };
+}
+
+// 안전 콘 — 가볍고 금방 쓰러지지만 세 대는 때려야 한다.
+function buildCone(THREE, M, opts = {}) {
+  const group = new THREE.Group();
+  const orange = new THREE.MeshStandardMaterial({ color: 0xe8622a, roughness: 0.68, metalness: 0.05 });
+  const cone = new THREE.Mesh(new THREE.ConeGeometry(0.17, 0.62, 18), orange);
+  cone.position.y = 0.34;
+  cone.castShadow = true;
+  const basePlate = meshBox(THREE, group, 0.46, 0.05, 0.46, new THREE.MeshStandardMaterial({ color: 0x24272a, roughness: 0.9 }), 0, 0.025, 0);
+  const band = new THREE.Mesh(new THREE.CylinderGeometry(0.115, 0.13, 0.1, 18), new THREE.MeshStandardMaterial({ color: 0xf2f4f5, roughness: 0.5 }));
+  band.position.y = 0.38;
+  group.add(cone, band);
+  return {
+    ...base('rubber', opts.label ?? '안전 콘', opts.threshold ?? 3, 'topple'),
+    group,
+    hitMeshes: [cone, band, basePlate],
+    dentables: [],
+    panels: [],
+    size: { w: 0.48, d: 0.48, h: 0.66 },
+  };
+}
+
+// 공구함 — 서랍이 여러 개 달린 무거운 철제 상자.
+function buildToolbox(THREE, M, opts = {}) {
+  const group = new THREE.Group();
+  const red = new THREE.MeshStandardMaterial({ color: opts.color ?? 0xb03a2c, roughness: 0.42, metalness: 0.55 });
+  const body = meshBox(THREE, group, 0.92, 0.86, 0.5, red, 0, 0.55, 0, { segments: [3, 4, 2] });
+  for (let i = 0; i < 3; i += 1) {
+    meshBox(THREE, group, 0.84, 0.2, 0.04, M.steelDark, 0, 0.3 + i * 0.25, 0.26, { cast: false });
+    meshBox(THREE, group, 0.3, 0.035, 0.035, M.chrome, 0, 0.3 + i * 0.25, 0.29, { cast: false });
+  }
+  meshBox(THREE, group, 0.98, 0.06, 0.56, M.steelDark, 0, 0.12, 0, { cast: false });
+  meshBox(THREE, group, 0.24, 0.08, 0.04, M.hazard, 0.28, 0.72, 0.27, { cast: false });
+  for (const sx of [-0.36, 0.36]) meshCylinder(THREE, group, 0.06, 0.06, 0.05, M.rubber, sx, 0.05, 0.2, { rotation: [Math.PI / 2, 0, 0], segments: 10 });
+  return {
+    ...base('metal', opts.label ?? '공구함', opts.threshold ?? 6, 'collapse'),
+    group,
+    hitMeshes: [body],
+    dentables: [makeDentable(body, { radius: 0.3, depth: 0.05 })],
+    size: { w: 0.98, d: 0.6, h: 0.96 },
+  };
+}
+
+// 케이블 릴 — 옆으로 누운 검은 드럼에 감긴 충전 케이블.
+function buildCableReel(THREE, M, opts = {}) {
+  const group = new THREE.Group();
+  const drum = meshCylinder(THREE, group, 0.34, 0.34, 0.44, M.steelDark, 0, 0.36, 0, { rotation: [0, 0, Math.PI / 2], segments: 20 });
+  for (const sx of [-0.24, 0.24]) meshCylinder(THREE, group, 0.42, 0.42, 0.05, M.woodDark, sx, 0.36, 0, { rotation: [0, 0, Math.PI / 2], segments: 18 });
+  const coil = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.055, 8, 22), M.rubber);
+  coil.position.set(0, 0.36, 0);
+  coil.rotation.y = Math.PI / 2;
+  group.add(coil);
+  meshBox(THREE, group, 0.16, 0.04, 0.16, M.hazard, 0.12, 0.76, 0, { cast: false });
+  return {
+    ...base('rubber', opts.label ?? '케이블 릴', opts.threshold ?? 5, 'scatter'),
+    group,
+    hitMeshes: [drum, coil],
+    dentables: [makeDentable(drum, { radius: 0.26, depth: 0.04 })],
+    extra: [coil],
+    size: { w: 0.9, d: 0.86, h: 0.78 },
   };
 }
 
@@ -816,7 +973,7 @@ function buildBench(THREE, M, opts = {}) {
   meshBox(THREE, group, 0.18, 0.26, 0.18, M.dark, 0.5, 1.05, 0.1);
   meshBox(THREE, group, 0.3, 0.12, 0.22, M.hazard, -0.4, 1.0, 0.05);
   return {
-    ...base('wood', opts.label ?? '공구대', opts.threshold ?? 5, 'collapse'),
+    ...base('wood', opts.label ?? '공구대', opts.threshold ?? 7, 'collapse'),
     group,
     hitMeshes: [top, board],
     dentables: [makeDentable(top, { radius: 0.34, depth: 0.055 })],
@@ -833,7 +990,7 @@ function buildShelf(THREE, M, opts = {}) {
     meshBox(THREE, group, 0.42, 0.3, 0.4, i % 2 ? M.cardboard : M.plastic, -0.5 + i * 0.5, 0.34 + (i % 2) * 0.6, 0);
   }
   return {
-    ...base('metal', opts.label ?? '선반', opts.threshold ?? 5, 'topple'),
+    ...base('metal', opts.label ?? '선반', opts.threshold ?? 7, 'topple'),
     group,
     hitMeshes: group.children.slice(0, 6),
     dentables: [makeDentable(group.children[4], { radius: 0.3, depth: 0.04 })],
@@ -848,7 +1005,7 @@ function buildCooler(THREE, M, opts = {}) {
   meshCylinder(THREE, group, 0.05, 0.05, 0.08, M.steel, 0, 1.46, 0, { segments: 10 });
   meshBox(THREE, group, 0.05, 0.05, 0.05, new THREE.MeshBasicMaterial({ color: 0x6fd7ff, toneMapped: false }), 0.12, 0.86, 0.21, { cast: false });
   return {
-    ...base('glass', opts.label ?? '정수기', opts.threshold ?? 4, 'shatter'),
+    ...base('glass', opts.label ?? '정수기', opts.threshold ?? 5, 'shatter'),
     group,
     hitMeshes: [bottle, body],
     dentables: [makeDentable(body, { radius: 0.22, depth: 0.04 })],
@@ -954,6 +1111,43 @@ const LAYOUT = {
     { t: 'car', x: 0, z: 10.6, r: 0.08, color: 0xe8e3d8, label: 'Model Y · 폐차' },
     { t: 'crate', x: -4.4, z: 18.4, r: 0.2 },
     { t: 'w-screen', x: -10.34, z: 17.6, r: Math.PI / 2, y: 2.5, label: '쇼룸 스크린' },
+    // 색이 다른 폐차 한 대 더 — 스폰 오른쪽 벽을 따라
+    { t: 'car', x: 7.15, z: 21.9, r: 0.1, color: 0x4f6b4a, label: 'Model Y · 올리브 폐차' },
+    // 뜯겨 나온 문·범퍼·보닛 — 벽에 기대어 놓았다
+    { t: 'part', part: 'door', x: -9.85, z: 14.2, r: Math.PI / 2, color: 0x8f2f2f, label: '뜯긴 문 · 레드' },
+    { t: 'part', part: 'door', x: 9.85, z: 9.2, r: -Math.PI / 2, color: 0x2f6f8f, label: '뜯긴 문 · 블루' },
+    { t: 'part', part: 'bumper', x: -9.55, z: 10.1, r: 0.12, color: 0x8f2f2f, label: '뜯긴 앞범퍼' },
+    { t: 'part', part: 'bumper', x: 9.5, z: 14.5, r: -0.15, color: 0x2f6f8f, label: '뜯긴 뒷범퍼' },
+    { t: 'part', part: 'hood', x: -6.6, z: 2.6, r: 0.06, color: 0xe8e3d8, label: '뜯긴 보닛' },
+    // 배터리 팩 · 공구함 · 케이블 릴 · 안전 콘
+    { t: 'battery', x: 4.9, z: 19.4, r: 0.18 },
+    { t: 'battery', x: -3.5, z: 24.6, r: -0.2 },
+    { t: 'battery', x: 8.5, z: 9.2, r: 0.1 },
+    { t: 'toolbox', x: -8.45, z: 8.7, r: 0.2 },
+    { t: 'toolbox', x: 8.55, z: 23.4, r: -0.25 },
+    { t: 'reel', x: -2.7, z: 3.3, r: 0.3 },
+    { t: 'reel', x: 2.8, z: 3.2, r: -0.2 },
+    { t: 'cone', x: -4.7, z: 3.2, r: 0 },
+    { t: 'cone', x: 4.7, z: 3.1, r: 0 },
+    { t: 'cone', x: -3.7, z: 6.7, r: 0 },
+    { t: 'cone', x: 3.7, z: 6.5, r: 0 },
+    { t: 'cone', x: 0, z: 16.2, r: 0 },
+    { t: 'cone', x: -1.9, z: 25.4, r: 0 },
+    { t: 'cone', x: 2.1, z: 25.5, r: 0 },
+    // 충전기 외장 추가 · 타이어·드럼·상자 더미
+    { t: 'charger', x: 9.1, z: 6.4, r: -Math.PI / 2, color: 0xcfd6da },
+    { t: 'charger', x: -9.1, z: 7.9, r: Math.PI / 2, color: 0xd7d2c8 },
+    { t: 'tires', x: -8.9, z: 14.2, r: 0, count: 2 },
+    { t: 'tires', x: 9.0, z: 18.9, r: 0, count: 3 },
+    { t: 'drum', x: -4.9, z: 21.9, r: 0, color: 0x6f7a4a },
+    { t: 'drum', x: 4.9, z: 22.6, r: 0, color: 0x7a5f4a },
+    { t: 'drum', x: 9.0, z: 11.0, r: 0, color: 0x4a5f7a },
+    { t: 'crate', x: -6.4, z: 25.9, r: 0.1 },
+    { t: 'crate', x: 6.4, z: 25.6, r: -0.15, cardboard: true, tall: 0.55 },
+    { t: 'crate', x: -9.2, z: 18.0, r: 0.3 },
+    { t: 'cart', x: -2.9, z: 14.2, r: 0.35 },
+    { t: 'cart', x: 3.1, z: 14.4, r: -0.4 },
+    { t: 'shelf', x: -9.4, z: 21.6, r: Math.PI / 2 },
   ],
 };
 
@@ -976,6 +1170,11 @@ const BUILDERS = {
   shelf: buildShelf,
   cooler: buildCooler,
   'w-screen': buildWallScreen,
+  part: buildLoosePart,
+  battery: buildBattery,
+  cone: buildCone,
+  toolbox: buildToolbox,
+  reel: buildCableReel,
 };
 
 /* -------------------------------- 부수기 -------------------------------- */
@@ -1008,9 +1207,14 @@ export function createBreakables(THREE, market, options = {}) {
       ruler.rotation.y = spec.r ?? 0;
       ruler.add(wreck.group);
       group.add(ruler);
-      const box = new THREE.Box3().setFromObject(ruler);
+      // 바닥 그을음판·섀시 같은 숨은 판까지 상자 크기에 들어오지 않도록 차체 크기로 직접 잡는다.
+      ruler.updateMatrixWorld(true);
+      const box = new THREE.Box3(
+        new THREE.Vector3(-wreck.size.w / 2, 0, -wreck.size.d / 2),
+        new THREE.Vector3(wreck.size.w / 2, wreck.size.h, wreck.size.d / 2),
+      ).applyMatrix4(ruler.matrixWorld);
       const center = box.getCenter(new THREE.Vector3());
-      const size = new THREE.Vector3(wreck.size.w, wreck.size.h, wreck.size.d);
+      const size = box.getSize(new THREE.Vector3());
       const entry = {
         key: 'car:' + props.length,
         type: 'car',
@@ -1036,6 +1240,7 @@ export function createBreakables(THREE, market, options = {}) {
         },
         update(dt) { wreck.update(dt); },
         reset() { wreck.reset(); },
+        setGhost: makeGhost(ruler),
         dispose() {},
       };
       for (const mesh of wreck.hitMeshes) meshToProp.set(mesh, entry);
@@ -1058,9 +1263,12 @@ export function createBreakables(THREE, market, options = {}) {
     const rules = KIND_RULES[prop.kind] ?? KIND_RULES.metal;
     const state = {
       hits: 0,
+      stage: 0,
       broken: false,
       jolt: 0,
       baseY: ruler.position.y,
+      leanX: 0,
+      leanZ: 0,
       decals: [],
       debris: [],
       detach: [],
@@ -1139,6 +1347,39 @@ export function createBreakables(THREE, market, options = {}) {
           spin: [rnd(-6, 6), rnd(-6, 6), rnd(-6, 6)],
           radius: 0.06,
         });
+      }
+    }
+
+    const setGhost = makeGhost(ruler);
+
+    // 단계마다 눈에 보이게 망가뜨린다 — 찌그러짐 → 기울고 불꽃 → 최종 파손.
+    function stageCue(stage, point, normal) {
+      const rule = rules;
+      const away = new THREE.Vector3(center.x - point.x, 0, center.z - point.z);
+      if (away.lengthSq() < 0.0001) away.set(0, 0, 1);
+      away.normalize();
+      const lean = stage === 1 ? 0.05 : 0.115;
+      state.leanX = away.z * lean;
+      state.leanZ = -away.x * lean;
+      ruler.rotation.x = state.leanX;
+      ruler.rotation.z = state.leanZ;
+      if (!reduced) {
+        fx.flash(point, 0.7 + stage * 0.5);
+        fx.shake(rule.shake * (stage === 1 ? 0.3 : 0.62));
+      }
+      fx.burst(point, normal, stage === 1 ? 12 : 22, rule.color, stage === 1 ? 1.0 : 1.5);
+      const particle = josa(prop.label, ['이', '가']);
+      if (stage === 1) {
+        document.dispatchEvent(new CustomEvent('afterbell:toast', {
+          detail: { message: `\u{1F527} ${prop.label}${particle} 찌그러졌어요 — 한 대 더!`, kind: 'break' },
+        }));
+      } else {
+        // 두 번째 단계 — 불꽃이 튀고 옆으로 기운다
+        fx.burst(point, normal, 12, [1, 0.55, 0.2], 1.3);
+        sfx.sparkle?.();
+        document.dispatchEvent(new CustomEvent('afterbell:toast', {
+          detail: { message: `\u26A1 ${prop.label}에서 불꽃이 튀며 심하게 망가졌어요 — 이제 한 대만 더!`, kind: 'break' },
+        }));
       }
     }
 
@@ -1230,6 +1471,7 @@ export function createBreakables(THREE, market, options = {}) {
       size,
       hits: () => state.hits,
       broken: () => state.broken,
+      stage: () => state.stage,
       progress: () => (state.broken ? 1 : state.hits / prop.threshold),
       distanceTo(x, z) {
         const dx = Math.max(0, Math.abs(x - center.x) - size.x / 2);
@@ -1247,25 +1489,37 @@ export function createBreakables(THREE, market, options = {}) {
           center.z + (dz / length) * (size.z / 2) * 0.92,
         );
       },
-      hit(point, normal, mesh) {
+      hit(point, normal, mesh, power = 1, tool = 'fist') {
         if (state.broken) return 'done';
         state.hits += 1;
         state.jolt = 1;
+        const threshold = Math.max(3, prop.threshold);
+        const nextStage = state.hits >= threshold ? 3
+          : state.hits >= Math.ceil(threshold * 0.66) ? 2
+            : state.hits >= Math.ceil(threshold * 0.34) ? 1 : 0;
         const dentable = dentMap.get(mesh) ?? dentMap.get(mesh?.uuid);
         if (dentable) {
           const local = dentable.mesh.worldToLocal(point.clone());
-          dentable.dent(local, 0.03 + Math.random() * 0.025, 0.24 + Math.random() * 0.1);
+          const bite = (tool === 'hammer' ? 0.045 : 0.03) * clamp(power, 0.6, 2.2) * (1 + nextStage * 0.4);
+          dentable.dent(local, 0.02 + Math.random() * 0.02 + Math.min(0.05, bite * 0.45), 0.22 + Math.random() * 0.1);
         }
         addHitMark(point, normal);
-        burst(point, normal, 12, 1);
+        burst(point, normal, 9 + nextStage * 6, 0.9 + nextStage * 0.25);
         sfx[rules.sound]?.();
-        if (state.hits >= prop.threshold) {
+        if (nextStage > state.stage && nextStage < 3) {
+          state.stage = nextStage;
+          stageCue(nextStage, point, normal);
+        }
+        if (state.hits >= threshold) {
           state.broken = true;
+          state.stage = 3;
+          setGhost(0);
           breakApart(point, normal);
           return 'break';
         }
         return 'hit';
       },
+      setGhost,
       update(dt) {
         if (state.jolt > 0) {
           state.jolt = Math.max(0, state.jolt - dt * 5);
@@ -1276,8 +1530,12 @@ export function createBreakables(THREE, market, options = {}) {
       },
       reset() {
         state.hits = 0;
+        state.stage = 0;
         state.broken = false;
         state.jolt = 0;
+        state.leanX = 0;
+        state.leanZ = 0;
+        setGhost(0);
         ruler.position.set(spec.x, state.baseY, spec.z);
         ruler.rotation.set(0, spec.r ?? 0, 0);
         ruler.scale.set(1, 1, 1);
