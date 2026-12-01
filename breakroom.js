@@ -1,7 +1,7 @@
 // 부수는 방 — 테마별로 넓은 실내에 부술 만한 가구·장비를 가득 채운다.
 // 방 자체(벽·바닥·조명·문)만 만들고, 부서지는 물건은 smash.js의 createBreakables가 얹는다.
 
-import { createBreakables, BREAK_THEMES } from './smash.js?v=20261202a';
+import { createBreakables, BREAK_THEMES } from './smash.js?v=20261202b';
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 

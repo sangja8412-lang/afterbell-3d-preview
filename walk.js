@@ -1,14 +1,14 @@
 // 장마감 대기실 — 두 공간(부수는 방 · 쉬는 공간) 3D 엔진.
 // 화면 스와이프로 시점 회전, 조이스틱·바닥 탭으로 걷기, 망치 모드에서는 손 닿는 물건을 연달아 부순다.
 
-import * as THREE from './vendor/three.module.js?v=20261202a';
-import { createCapybara } from './character.js?v=20261202a';
-import { makeBreakRoom } from './breakroom.js?v=20261202a';
-import { makeRestRoom } from './restroom.js?v=20261202a';
-import { BREAK_THEMES } from './smash.js?v=20261202a';
-import { sfx } from './audio.js?v=20261202a';
-import { TOOLS } from './tools.js?v=20261202a';
-import { createProjectiles } from './tools.js?v=20261202a';
+import * as THREE from './vendor/three.module.js?v=20261202b';
+import { createCapybara } from './character.js?v=20261202b';
+import { makeBreakRoom } from './breakroom.js?v=20261202b';
+import { makeRestRoom } from './restroom.js?v=20261202b';
+import { BREAK_THEMES } from './smash.js?v=20261202b';
+import { sfx } from './audio.js?v=20261202b';
+import { TOOLS } from './tools.js?v=20261202b';
+import { createProjectiles } from './tools.js?v=20261202b';
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const damp = (current, target, rate, dt) => current + (target - current) * (1 - Math.exp(-rate * dt));
