@@ -12,6 +12,8 @@ import { createProjectiles } from './tools.js?v=20261202a';
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const damp = (current, target, rate, dt) => current + (target - current) * (1 - Math.exp(-rate * dt));
+// 받침에 맞춰 조사를 고른다 — '망치를' / '주먹을'
+const josa = (word, pair) => pair[(word.charCodeAt(word.length - 1) - 0xac00) % 28 === 0 ? 1 : 0];
 
 const canvas = document.querySelector('#room-view');
 const placeLabel = document.querySelector('#place');
@@ -167,6 +169,8 @@ const combat = {
   charge: 0,
   poseName: 'swing',
 };
+// 멀리서 탭한 부위로 걸어가면, 닿는 순간 그 부위를 먼저 때린다.
+let queuedAim = null;
 const REACH = 1.55;
 let shakeEnabled = !reducedMotion;
 const projectiles = renderer ? createProjectiles(THREE, scene) : null;
@@ -305,7 +309,7 @@ function enterSpace(next, announce = true) {
   placeLabel.textContent = space === 'rest' ? '쉬는 공간' : '부수는 방';
   hint.textContent = space === 'rest'
     ? '화면을 끌어 시점 회전 · 조이스틱이나 바닥을 눌러 이동 · 커피를 마시며 노을을 봐요'
-    : '화면을 끌어 시점 회전 · 조이스틱으로 걷기 · 🔨 망치를 들면 손 닿는 물건을 연달아 부숴요';
+    : '화면을 끌어 시점 회전 · 조이스틱으로 걷기 · 도구를 골라 물건과 폐차를 부숴요';
   snapCamera();
   refreshSmashHud(true);
   if (announce && !reducedMotion) {
@@ -381,7 +385,11 @@ function tapWorld(event) {
         const spot = approachPoint(hit.prop);
         target.x = spot.x;
         target.z = spot.z;
-        if (combat.on && spec.kind === 'melee') faceTo(hit.prop.center.x, hit.prop.center.z);
+        if (combat.on && spec.kind === 'melee') {
+          // 걸어가서 닿는 순간, 탭한 바로 그 부위를 먼저 때린다.
+          queuedAim = { prop: hit.prop, point: hit.point, normal: hit.normal, mesh: hit.mesh };
+          faceTo(hit.prop.center.x, hit.prop.center.z);
+        }
       }
       return;
     }
@@ -460,12 +468,24 @@ function endPointer(event) {
     const stillOn = Math.abs(event.clientX - held.x) < 14 && Math.abs(event.clientY - held.y) < 14;
     const heldMs = performance.now() - held.at;
     if (stillOn) {
-      const target = pickTargetAt(event) ?? nearestMeleeTarget(toolSpec().reach + 0.45);
+      const spec = toolSpec();
+      const aim = pickTargetAt(event);
+      // 근접 도구인데 닿지 않으면 먼저 그 앞으로 걸어간다.
+      if (aim && spec.kind === 'melee' && aim.prop.distanceTo(player.x, player.z) > spec.reach + 0.45) {
+        const spot = approachPoint(aim.prop);
+        target.x = spot.x;
+        target.z = spot.z;
+        queuedAim = aim;
+        faceTo(aim.prop.center.x, aim.prop.center.z);
+        return;
+      }
       if (heldMs >= 260) {
         combat.charge = Math.min(1, Math.max(0.5, (heldMs - 200) / 700));
-        heavyAttack(target);
+        heavyAttack(aim);
+      } else if (aim) {
+        beginAttack(aim);
       } else {
-        beginAttack(target);
+        tapWorld(event);
       }
       return;
     }
@@ -637,6 +657,7 @@ function beginAttack(target = null, options = {}) {
   const spec = toolSpec();
   if (spec.kind === 'ranged') return fireRanged(target);
   if (combat.cooldown > 0) return false;
+  if (target?.prop && target.prop.distanceTo(player.x, player.z) > spec.reach + 0.75) return false;
   combat.swingTime = spec.swing;
   combat.impactAt = spec.impactAt;
   combat.swing = spec.swing;
@@ -790,6 +811,15 @@ function updateAttack(dt) {
   if (combat.charging) return; // 힘을 모으는 동안에는 자동으로 휘두르지 않는다
   const spec = toolSpec();
   if (!spec.auto || combat.cooldown > 0) return;
+  if (queuedAim) {
+    if (queuedAim.prop.broken()) {
+      queuedAim = null;
+    } else if (queuedAim.prop.distanceTo(player.x, player.z) <= spec.reach + 0.2) {
+      beginAttack(queuedAim);
+      queuedAim = null;
+      return;
+    }
+  }
   const near = room.breakables.nearest(player.x, player.z, spec.reach);
   if (near) beginAttack(resolveTarget(near.prop, player.x, player.z));
 }
@@ -804,6 +834,7 @@ function updateChargeUi() {
 
 export function setTool(name) {
   if (!Object.hasOwn(TOOLS, name)) return combat.tool;
+  queuedAim = null;
   combat.tool = name;
   combat.swing = 0;
   combat.cooldown = 0;
@@ -825,6 +856,7 @@ export function setToolMode(on) {
   const next = Boolean(on) && space === 'break' && Boolean(renderer);
   if (combat.on === next) return combat.on;
   combat.on = next;
+  queuedAim = null;
   combat.swing = 0;
   combat.cooldown = 0;
   combat.pending = null;
@@ -842,7 +874,7 @@ export function setToolMode(on) {
       tool: combat.tool,
       label: TOOLS[combat.tool].label,
       message: next
-        ? TOOLS[combat.tool].icon + ' ' + TOOLS[combat.tool].label + '을(를) 들었어요. ' + TOOLS[combat.tool].hint
+        ? TOOLS[combat.tool].icon + ' ' + TOOLS[combat.tool].label + josa(TOOLS[combat.tool].label, ['을', '를']) + ' 들었어요. ' + TOOLS[combat.tool].hint
         : '도구를 내려놓았어요.',
     },
   }));

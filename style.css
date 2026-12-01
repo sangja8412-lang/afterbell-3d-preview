@@ -746,7 +746,7 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
 @media (min-width: 560px) {
   .hud { left: 50%; transform: translateX(-50%); width: min(560px, 100vw); }
   .dock { left: 50%; transform: translateX(-50%); width: min(560px, calc(100vw - 24px)); }
-  .smash-hud { left: 50%; transform: translateX(-50%); width: min(560px, calc(100vw - 24px)); }
+  .smash-hud { left: auto; transform: none; width: 100%; }
   .joystick { left: calc(50% - 264px); }
   .scene-tip { left: 50%; right: auto; transform: translateX(-50%); }
   .toast { top: calc(env(safe-area-inset-top, 0px) + 128px); }
