@@ -1,10 +1,10 @@
 // 부수기 시스템 — 방 안에 놓인 가구·장비를 캐릭터가 망치로 직접 부순다.
 // 부서진 상태는 이 화면의 3D 지오메트리에만 남는다(예약·커피·배지 저장은 건드리지 않는다).
 
-import { sfx } from './audio.js?v=20261202g';
-import { buildWreck } from './tesla.js?v=20261202g';
-import { buildCybertruck } from './cybertruck.js?v=20261202g';
-import { buildCluster, buildFabLine } from './machines.js?v=20261202g';
+import { sfx } from './audio.js?v=20261202h';
+import { buildWreck } from './tesla.js?v=20261202h';
+import { buildCybertruck } from './cybertruck.js?v=20261202h';
+import { buildCluster, buildFabLine } from './machines.js?v=20261202h';
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const rnd = (a, b) => a + Math.random() * (b - a);

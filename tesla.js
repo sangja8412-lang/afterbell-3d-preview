@@ -2,8 +2,8 @@
 // 정상 → 외관 손상 → 기능 이상 → 부품 탈락 → 최종 붕괴.
 // 때린 부위만 따로 망가지고, 어디부터 부수는지에 따라 중간 모습과 떨어지는 부품이 달라진다.
 
-import { sfx } from './audio.js?v=20261202g';
-import { makeModelYKit } from './rooms.js?v=20261202g';
+import { sfx } from './audio.js?v=20261202h';
+import { makeModelYKit } from './rooms.js?v=20261202h';
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const rnd = (a, b) => a + Math.random() * (b - a);
