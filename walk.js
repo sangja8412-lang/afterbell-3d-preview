@@ -1,14 +1,14 @@
 // 장마감 대기실 — 두 공간(부수는 방 · 쉬는 공간) 3D 엔진.
 // 화면 스와이프로 시점 회전, 조이스틱·바닥 탭으로 걷기, 망치 모드에서는 손 닿는 물건을 연달아 부순다.
 
-import * as THREE from './vendor/three.module.js?v=20261202f';
-import { createCapybara } from './character.js?v=20261202f';
-import { makeBreakRoom } from './breakroom.js?v=20261202f';
-import { makeRestRoom } from './restroom.js?v=20261202f';
-import { BREAK_THEMES } from './smash.js?v=20261202f';
-import { sfx } from './audio.js?v=20261202f';
-import { TOOLS } from './tools.js?v=20261202f';
-import { createProjectiles } from './tools.js?v=20261202f';
+import * as THREE from './vendor/three.module.js?v=20261202g';
+import { createCapybara } from './character.js?v=20261202g';
+import { makeBreakRoom } from './breakroom.js?v=20261202g';
+import { makeRestRoom } from './restroom.js?v=20261202g';
+import { BREAK_THEMES } from './smash.js?v=20261202g';
+import { sfx } from './audio.js?v=20261202g';
+import { TOOLS } from './tools.js?v=20261202g';
+import { createProjectiles } from './tools.js?v=20261202g';
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const damp = (current, target, rate, dt) => current + (target - current) * (1 - Math.exp(-rate * dt));
@@ -167,14 +167,30 @@ const combat = {
   punchSide: 0,
   charging: false,
   charge: 0,
+  chargeSource: null,
+  chargePointer: null,
+  chargeCued: false,
+  charged: false,
+  lastAim: null,
   poseName: 'swing',
 };
 // 멀리서 탭한 부위로 걸어가면, 닿는 순간 그 부위를 먼저 때린다.
 let queuedAim = null;
 const REACH = 1.55;
 let shakeEnabled = !reducedMotion;
+// 오함마 강타 때 뛰어오르는 높이 — 착지와 동시에 내리찍는다.
+const slamHop = { t: -1, duration: 0.44, height: 0.62 };
 const projectiles = renderer ? createProjectiles(THREE, scene) : null;
 const chargeFill = document.querySelector('#charge-fill');
+// 오른쪽 아래 전용 기 모으기 버튼 — 조이스틱과 짝을 이루는 원형 버튼.
+const chargePad = document.querySelector('#charge-pad');
+const chargeBtn = document.querySelector('#charge-btn');
+const chargeArc = document.querySelector('#charge-arc');
+const chargeIcon = document.querySelector('#charge-icon');
+const chargeCaption = document.querySelector('#charge-caption');
+const CHARGE_RING = 2 * Math.PI * 43;
+const CHARGE_TIME = 0.9; // 꾹 눌러 0→100%까지
+const chargeStrikes = [];
 
 const actions = {
   cool: { pose: 'cool', duration: 1700 },
@@ -392,6 +408,7 @@ function enterSpace(next, announce = true) {
     : '화면을 끌어 시점 회전 · 조이스틱으로 걷기 · 도구를 골라 물건과 폐차를 부숴요';
   snapCamera();
   refreshSmashHud(true);
+  syncChargePad();
   if (announce && !reducedMotion) {
     sceneEl.classList.remove('scene-flash');
     void sceneEl.offsetWidth;
@@ -489,12 +506,10 @@ canvas.addEventListener('pointerdown', event => {
   pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
   if (pointers.size === 1) {
     drag = { x: event.clientX, y: event.clientY, moved: 0, at: performance.now() };
-    // 망치는 누르고 있으면 힘을 모은다(떼는 순간 큰 한 방).
-    if (combat.on && combat.tool === 'hammer') {
+    // 도구를 들고 있으면 화면을 꾹 누르고 있는 동안에도 기가 찬다(전용 버튼과 같은 동작).
+    if (combat.on && combat.tool) {
       hold = { id: event.pointerId, x: event.clientX, y: event.clientY, at: performance.now() };
-      combat.charging = true;
-      combat.charge = 0;
-      updateChargeUi();
+      if (!startCharge('canvas')) hold = null;
     }
   } else if (pointers.size === 2) {
     const [a, b] = [...pointers.values()];
@@ -522,9 +537,7 @@ canvas.addEventListener('pointermove', event => {
   drag.moved += Math.abs(dx) + Math.abs(dy);
   if (hold && (Math.abs(event.clientX - hold.x) > 6 || Math.abs(event.clientY - hold.y) > 6)) {
     hold = null;
-    combat.charging = false;
-    combat.charge = 0;
-    updateChargeUi();
+    if (combat.chargeSource === 'canvas') cancelCharge();
   }
   if (drag.moved > 6) {
     view.yaw -= dx * 0.0062;
@@ -541,15 +554,18 @@ function endPointer(event) {
   if (pointers.size < 2) pinchStart = 0;
   drag = null;
   const wasCharging = combat.charging;
-  combat.charging = false;
-  if (wasCharging) updateChargeUi();
   if (!wasDrag) return;
   if (held) {
     const stillOn = Math.abs(event.clientX - held.x) < 14 && Math.abs(event.clientY - held.y) < 14;
-    const heldMs = performance.now() - held.at;
     if (stillOn) {
-      const spec = toolSpec();
       const aim = pickTargetAt(event);
+      // 화면을 꾹 누르고 있었으면 떼는 순간 기를 모아 친다.
+      if (wasCharging && combat.chargeSource === 'canvas') {
+        if (aim) combat.lastAim = aim;
+        releaseCharge(aim);
+        return;
+      }
+      const spec = toolSpec();
       // 근접 도구인데 닿지 않으면 먼저 그 앞으로 걸어간다.
       if (aim && spec.kind === 'melee' && aim.prop.distanceTo(player.x, player.z) > spec.reach + 0.45) {
         const spot = approachPoint(aim.prop);
@@ -559,10 +575,7 @@ function endPointer(event) {
         faceTo(aim.prop.center.x, aim.prop.center.z);
         return;
       }
-      if (heldMs >= 260) {
-        combat.charge = Math.min(1, Math.max(0.5, (heldMs - 200) / 700));
-        heavyAttack(aim);
-      } else if (aim) {
+      if (aim) {
         beginAttack(aim);
       } else {
         tapWorld(event);
@@ -573,6 +586,8 @@ function endPointer(event) {
   if (wasDrag.moved < 8 && performance.now() - wasDrag.at < 460) {
     tapWorld(event);
   }
+  // 화면을 꾹 누르다 살짝 미끄러지면 기를 놓친 셈으로 본다.
+  if (combat.charging && combat.chargeSource === 'canvas') cancelCharge();
 }
 canvas.addEventListener('pointerup', endPointer);
 canvas.addEventListener('pointercancel', endPointer);
@@ -641,6 +656,41 @@ if (joystickPad && joystickKnob) {
   for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
     joystickPad.addEventListener(type, releaseJoystick);
   }
+}
+
+/* ------------------------- 전용 기 모으기 버튼 ------------------------- */
+
+if (chargeBtn) {
+  const begin = event => {
+    event.preventDefault();
+    event.stopPropagation();
+    if (!combat.on || space !== 'break') return;
+    chargeBtn.setPointerCapture?.(event.pointerId);
+    combat.chargePointer = event.pointerId;
+    if (!startCharge('pad')) combat.chargePointer = null;
+  };
+  const finish = event => {
+    if (combat.chargePointer !== null && event.pointerId !== combat.chargePointer) return;
+    combat.chargePointer = null;
+    event.preventDefault();
+    releaseCharge();
+  };
+  chargeBtn.addEventListener('pointerdown', begin);
+  chargeBtn.addEventListener('pointerup', finish);
+  chargeBtn.addEventListener('pointercancel', () => { combat.chargePointer = null; cancelCharge(); });
+  chargeBtn.addEventListener('contextmenu', event => event.preventDefault());
+  // 키보드 — 스페이스/엔터를 누르고 있으면 같게 동작한다.
+  chargeBtn.addEventListener('keydown', event => {
+    if (event.key !== ' ' && event.key !== 'Enter') return;
+    event.preventDefault();
+    if (!combat.charging) startCharge('key');
+  });
+  chargeBtn.addEventListener('keyup', event => {
+    if (event.key !== ' ' && event.key !== 'Enter') return;
+    event.preventDefault();
+    releaseCharge();
+  });
+  chargeBtn.addEventListener('blur', () => { if (combat.charging) cancelCharge(); });
 }
 
 function stickStep(dt) {
@@ -744,6 +794,7 @@ function beginAttack(target = null, options = {}) {
   combat.impactDone = false;
   combat.cooldown = spec.cooldown;
   combat.pending = target ? { ...target, charge: options.charge ?? 1 } : null;
+  if (target) combat.lastAim = target;
   combat.poseName = combat.tool === 'fist' ? (combat.punchSide ? 'punchR' : 'punchL') : 'swing';
   if (combat.tool === 'fist') {
     combat.punchSide = 1 - combat.punchSide;
@@ -756,18 +807,202 @@ function beginAttack(target = null, options = {}) {
   return true;
 }
 
-// 누르고 있다가 떼면 큰 한 방 — 넓은 패널이 움푹 들어간다.
-function heavyAttack(target = null) {
-  if (!combat.on || combat.tool !== 'hammer') return;
-  const aim = target ?? nearestMeleeTarget(toolSpec().reach + 0.5);
-  if (!aim) return;
+/* ------------------------ 기 모으기 · 도구별 필살기 ------------------------ */
+
+function startCharge(source = 'pad') {
+  if (!combat.on || space !== 'break' || !renderer) return false;
+  // 연타 중이어도 기 모으기는 바로 시작한다(자가 연타는 기를 모으는 동안 멈춘다).
+  combat.charging = true;
+  combat.charge = 0;
+  combat.chargeSource = source;
+  combat.chargeCued = false;
+  combat.charged = false;
+  capybara.setChargePower(0, combat.tool);
+  updateChargeUi();
+  sfx.chargeStart?.(combat.tool);
+  return true;
+}
+
+function cancelCharge() {
+  if (!combat.charging) return;
   combat.charging = false;
   combat.charge = 0;
+  combat.chargeSource = null;
+  combat.chargeCued = false;
+  capybara.setChargePower(0, combat.tool);
   updateChargeUi();
-  if (beginAttack(aim, { charge: 1.95 })) {
-    sfx.whoosh?.();
-    if (shakeEnabled) setTimeout(() => { shake = Math.max(shake, 0.34); }, 150);
+}
+
+// 버튼을 짧게 톡 치면 평소 타격, 꾹 모았다 떼면 필살기.
+function releaseCharge(aimOverride = null) {
+  if (!combat.charging) return false;
+  const ratio = combat.charge;
+  combat.charging = false;
+  combat.chargeSource = null;
+  if (ratio >= 0.16) return chargedAttack(combat.tool, ratio, aimOverride);
+  combat.charge = 0;
+  capybara.setChargePower(0, combat.tool);
+  updateChargeUi();
+  const spec = toolSpec();
+  if (spec.kind === 'ranged') return fireRanged(aimOverride ?? chooseAim());
+  beginAttack(aimOverride ?? chooseAim());
+  return true;
+}
+
+// 지금 기를 모아 때리면 맞을 대상 — 직전에 노리던 물건이 아직 가까우면 그걸 먼저 쓴다.
+function chooseAim() {
+  if (!room?.breakables) return null;
+  const spec = toolSpec();
+  const last = combat.lastAim;
+  if (last?.prop && !last.prop.broken()) {
+    const reach = spec.kind === 'ranged' ? 26 : spec.reach + 1.4;
+    if (last.prop.distanceTo(player.x, player.z) <= reach) return last;
   }
+  if (spec.kind === 'ranged') {
+    const near = room.breakables.nearest(player.x, player.z, 28);
+    return near ? resolveTarget(near.prop, player.x, player.z) : null;
+  }
+  return nearestMeleeTarget(spec.reach + 0.85);
+}
+
+// 전방 1.3m 바닥 — 맞을 물건이 없어도 허공에 휘둘러 충격파는 보이게.
+function swingPoint(distance = 1.3) {
+  return new THREE.Vector3(
+    clamp(player.x + Math.sin(charYaw) * distance, room.bounds.minX + 0.4, room.bounds.maxX - 0.4),
+    0.9,
+    clamp(player.z + Math.cos(charYaw) * distance, room.bounds.minZ + 0.4, room.bounds.maxZ - 0.4),
+  );
+}
+
+function chargedAttack(tool, ratio, aimOverride = null) {
+  const spec = TOOLS[tool];
+  const c = spec.charged;
+  if (!c || !combat.on) return false;
+  const power = c.damage * (0.45 + 0.55 * clamp(ratio, 0, 1));
+  const aim = aimOverride ?? chooseAim();
+  combat.charge = ratio;
+  combat.charged = true;
+  capybara.setChargePower(ratio, tool);
+  updateChargeUi();
+
+  /* --- 원거리: 플라즈마 캐논 · 초대형 워터밤 --- */
+  if (spec.kind === 'ranged') {
+    if (!projectiles) return false;
+    combat.cooldown = c.cooldown;
+    combat.swingTime = c.swing;
+    combat.swing = c.swing;
+    combat.impactDone = true;
+    combat.pending = null;
+    combat.poseName = c.pose;
+    capybara.swing(c.pose);
+    if (aim && speed < 0.4) faceTo(aim.point.x, aim.point.z);
+    const from = capybara.pawWorld(tool === 'balloon' ? 0 : 1, new THREE.Vector3());
+    from.y = Math.max(from.y + 0.25, 1.02);
+    const captured = aim ? { ...aim } : null;
+    const to = captured ? captured.point.clone() : new THREE.Vector3(player.x + Math.sin(charYaw) * 7, 1.0, player.z + Math.cos(charYaw) * 7);
+    if (tool === 'blaster') {
+      sfx.chargedShot?.('blaster');
+      projectiles.firePlasma({
+        from,
+        to,
+        onHit: point => chargedBlast('blaster', point, power, captured),
+      });
+    } else {
+      sfx.chargedShot?.('balloon');
+      capybara.setBalloonHeld(false);
+      setTimeout(() => capybara.setBalloonHeld(true), 900);
+      projectiles.throwWaterBomb({
+        from,
+        to,
+        onHit: point => {
+          projectiles.splash(point, new THREE.Vector3(0, 1, 0), 2.6, 3.6);
+          chargedBlast('balloon', point, power, captured);
+        },
+      });
+    }
+    return true;
+  }
+
+  /* --- 근접: 오함마 강타 · 천둥 어퍼컷 --- */
+  combat.swingTime = c.swing;
+  combat.impactAt = c.impactAt;
+  combat.swing = c.swing;
+  combat.impactDone = false;
+  combat.cooldown = c.cooldown;
+  combat.poseName = c.pose;
+  if (aim) {
+    combat.pending = { ...aim, charged: true, chargedPower: power, charge: 1 };
+    combat.lastAim = aim;
+    if (speed < 0.4) faceTo(aim.prop.center.x, aim.prop.center.z);
+  } else {
+    combat.pending = { point: swingPoint(1.35), charged: true, chargedPower: power, charge: 1 };
+  }
+  capybara.swing(c.pose);
+  sfx.whoosh?.();
+  if (tool === 'hammer') {
+    // 뛰어올라 내리찍기 — 착지 순간이 타격 시점
+    slamHop.t = reducedMotion ? -1 : 0;
+    slamHop.duration = Math.max(0.2, c.impactAt);
+  }
+  if (tool === 'fist' && aim) {
+    // 초고속 3연타 — 착탄 직후 두 번 더 몰아친다
+    chargeStrikes.push({ t: c.impactAt + 0.09, target: aim, power: power * 0.9, tool });
+    chargeStrikes.push({ t: c.impactAt + 0.19, target: aim, power: power * 0.8, tool });
+  }
+  return true;
+}
+
+// 광역 타격 — 충격파에 휘쓸린 주변 물건과 부위까지 함께 부순다.
+function sweepArea(tool, point, radius, power, skipProp = null) {
+  const b = room?.breakables;
+  if (!b) return 0;
+  let extra = 0;
+  for (const prop of b.props) {
+    if (extra >= 9) break;
+    if (prop === skipProp || prop.broken()) continue;
+    const distance = prop.distanceTo(point.x, point.z);
+    if (distance > radius) continue;
+    const falloff = 1 - 0.5 * (distance / Math.max(0.001, radius));
+    const angles = prop.wreck ? [0, 2.1, 4.2] : [0];
+    for (const angle of angles) {
+      if (prop.broken()) break;
+      const px = point.x + Math.cos(angle) * 0.85;
+      const pz = point.z + Math.sin(angle) * 0.85;
+      const target = resolveTarget(prop, px, pz);
+      if (!target) continue;
+      strikeTarget(target, power * 0.45 * falloff, tool);
+      extra += 1;
+    }
+  }
+  return extra;
+}
+
+function chargedBlast(tool, point, power, target = null) {
+  const c = TOOLS[tool].charged;
+  const ratio = clamp(power / c.damage, 0.2, 1);
+  const ground = new THREE.Vector3(point.x, 0.06, point.z);
+  room?.breakables?.blast(ground, {
+    power: 1.8 + ratio * 3.0,
+    color: c.color,
+    rings: 5,
+    scale: 1.15 + ratio * 0.5,
+    chips: 26,
+    sparks: 68,
+    flash: 2.0 + ratio * 1.2,
+    shake: 0.5 + ratio * 0.5,
+  });
+  sweepArea(tool, point, c.radius * (0.65 + ratio * 0.45), power, target?.prop ?? null);
+  shake = Math.max(shake, (reducedMotion ? 0.3 : 1.15) + ratio * 0.45);
+  if (shakeEnabled && !reducedMotion) {
+    try { navigator.vibrate?.([38, 46, 70, 40, 110]); } catch { /* noop */ }
+  }
+  if (!reducedMotion) {
+    appEl.classList.remove('slam-flash');
+    void appEl.offsetWidth;
+    appEl.classList.add('slam-flash');
+  }
+  sfx.chargedImpact?.(tool);
+  refreshSmashHud(true);
 }
 
 function nearestMeleeTarget(reach) {
@@ -827,6 +1062,7 @@ function strikeTarget(target, power = 1, tool = combat.tool) {
   const spec = toolSpec();
   const point = target.point ?? target.prop.strikePoint(player.x, player.z);
   const normal = target.normal ?? new THREE.Vector3(0, 1, 0);
+  combat.lastAim = target;
   const result = room.breakables.strike(target.prop, point, normal, target.mesh, power, tool);
   const kind = typeof result === 'string' ? result : result?.kind;
   const heavy = kind === 'detach' || kind === 'break' || kind === 'collapse' || (tool === 'hammer' && power > 1.9);
@@ -853,10 +1089,19 @@ function strikeTarget(target, power = 1, tool = combat.tool) {
 
 function applyImpact() {
   const spec = toolSpec();
-  const power = spec.damage * (combat.pending?.charge ?? 1);
-  if (combat.pending?.prop && !combat.pending.prop.broken()) {
+  const pending = combat.pending;
+  // 기를 모아 떼면 붙잡혀 있던 충격점까지 휩쓰는 광역 한 방.
+  if (pending?.charged) {
+    const point = pending.point ?? swingPoint(1.35);
+    if (pending.prop && !pending.prop.broken()) strikeTarget(pending, pending.chargedPower, combat.tool);
+    chargedBlast(combat.tool, point, pending.chargedPower, pending.prop ? pending : null);
+    combat.pending = null;
+    return;
+  }
+  const power = spec.damage * (pending?.charge ?? 1);
+  if (pending?.prop && !pending.prop.broken()) {
     // 한 번 휘두르면 한 물건만 맞는다 — 여러 개가 한꺼번에 부서지지 않게.
-    strikeTarget(combat.pending, power, combat.tool);
+    strikeTarget(pending, power, combat.tool);
     combat.pending = null;
     return;
   }
@@ -868,8 +1113,29 @@ function applyImpact() {
 function updateAttack(dt) {
   if (combat.cooldown > 0) combat.cooldown = Math.max(0, combat.cooldown - dt);
   if (combat.charging) {
-    combat.charge = Math.min(1, combat.charge + dt / 0.85);
+    combat.charge = Math.min(1, combat.charge + dt / CHARGE_TIME);
+    capybara.setChargePower(combat.charge, combat.tool);
+    if (combat.charge >= 1 && !combat.chargeCued) {
+      combat.chargeCued = true;
+      sfx.chargeFull?.();
+      try { navigator.vibrate?.(34); } catch { /* noop */ }
+    }
     updateChargeUi();
+  }
+  // 예약해 둔 연타(주먹 3연타) — 화면 시계 기준으로 맞아 들어간다.
+  for (let i = chargeStrikes.length - 1; i >= 0; i -= 1) {
+    const item = chargeStrikes[i];
+    item.t -= dt;
+    if (item.t > 0) continue;
+    chargeStrikes.splice(i, 1);
+    if (!item.target?.prop || item.target.prop.broken()) continue;
+    const point = item.target.prop.strikePoint(player.x, player.z);
+    strikeTarget(item.target, item.power, item.tool);
+    room?.breakables?.blast(new THREE.Vector3(point.x, 0.06, point.z), {
+      power: 1.5, color: TOOLS[item.tool].charged.color, rings: 2, scale: 0.85,
+      chips: 8, sparks: 18, flash: 0.6, shake: 0.22,
+    });
+    shake = Math.max(shake, 0.5);
   }
   if (combat.swing > 0) {
     const elapsed = combat.swingTime - combat.swing;
@@ -879,6 +1145,12 @@ function updateAttack(dt) {
       applyImpact();
     }
     return;
+  }
+  if (combat.charged) {
+    combat.charged = false;
+    combat.charge = 0;
+    capybara.setChargePower(0, combat.tool);
+    updateChargeUi();
   }
   if (!combat.on || !room?.breakables) return;
   if (activeAction) return; // 커피 마시기 같은 몸짓을 하는 동안에는 자동 휘두르기를 멈춘다
@@ -904,6 +1176,37 @@ function updateChargeUi() {
     appEl.dataset.tool = combat.on ? combat.tool : 'none';
   }
   if (chargeFill) chargeFill.style.width = Math.round(combat.charge * 100) + '%';
+  // 게이지는 '지금 모으고 있는 동안'만 보여 준다(떼고 나면 다시 빈 원).
+  const p = combat.charging ? combat.charge : 0;
+  if (chargeArc) chargeArc.style.strokeDashoffset = String(CHARGE_RING * (1 - p));
+  if (chargeBtn) {
+    chargeBtn.classList.toggle('full', combat.charging && p >= 0.999);
+    chargeBtn.setAttribute('aria-valuenow', String(Math.round(p * 100)));
+  }
+  if (chargeCaption) {
+    chargeCaption.textContent = !combat.charging ? '꾹'
+      : p >= 0.999 ? '놓아라!' : Math.max(0, Math.round(p * 100)) + '%';
+  }
+  if (chargeIcon) chargeIcon.textContent = TOOLS[combat.tool]?.icon ?? '🔨';
+}
+
+// 도구를 들었을 때만 오른쪽 기 모으기 버튼을 띄우고, 도구별 색·이름을 입힌다.
+function syncChargePad() {
+  if (!chargePad) return;
+  const show = Boolean(renderer) && combat.on && space === 'break';
+  chargePad.hidden = !show;
+  if (!show) {
+    if (combat.charging) cancelCharge();
+    return;
+  }
+  const spec = TOOLS[combat.tool];
+  if (chargeIcon) chargeIcon.textContent = spec.icon;
+  if (chargeBtn) {
+    chargeBtn.disabled = false;
+    chargeBtn.setAttribute('aria-label', spec.label + ' 기 모으기 — 꾹 눌러 모으고 떼면 ' + spec.charged.name);
+    chargeBtn.dataset.tool = combat.tool;
+  }
+  if (chargeCaption && !combat.charging && combat.charge < 0.02) chargeCaption.textContent = '꾹';
 }
 
 export function setTool(name) {
@@ -914,11 +1217,16 @@ export function setTool(name) {
   combat.cooldown = 0;
   combat.pending = null;
   combat.charging = false;
+  combat.charged = false;
   combat.charge = 0;
+  combat.chargeSource = null;
+  chargeStrikes.length = 0;
+  capybara.setChargePower(0, name);
   if (space === 'break' && !combat.on) setToolMode(true);
-  capybara.setGear(combat.on && name !== 'fist' ? name : 'none');
+  capybara.setGear(combat.on ? name : 'none');
   if (name === 'balloon') capybara.setBalloonHeld(true);
   updateChargeUi();
+  syncChargePad();
   refreshSmashHud(true);
   document.dispatchEvent(new CustomEvent('afterbell:tool', {
     detail: { tool: name, on: combat.on, label: TOOLS[name].label, hint: TOOLS[name].hint },
@@ -935,12 +1243,17 @@ export function setToolMode(on) {
   combat.cooldown = 0;
   combat.pending = null;
   combat.charging = false;
+  combat.charged = false;
   combat.charge = 0;
-  capybara.setGear(next && combat.tool !== 'fist' ? combat.tool : 'none');
+  combat.chargeSource = null;
+  chargeStrikes.length = 0;
+  capybara.setChargePower(0, combat.tool);
+  capybara.setGear(next ? combat.tool : 'none');
   if (!next) capybara.setPose('idle');
   if (smashHud) smashHud.hidden = !next;
   if (appEl) appEl.dataset.mode = next ? 'hammer' : 'room';
   updateChargeUi();
+  syncChargePad();
   refreshSmashHud(true);
   document.dispatchEvent(new CustomEvent('afterbell:hammer', {
     detail: {
@@ -1066,6 +1379,14 @@ export function getSpace() {
 
 /* -------------------------------- 시뮬레이션 -------------------------------- */
 
+// 기를 모으는 동안의 몸짓 — 도구마다 다르다.
+function chargePose() {
+  if (combat.tool === 'fist') return 'coilFist';
+  if (combat.tool === 'blaster') return 'aimBlaster';
+  if (combat.tool === 'balloon') return 'hoistBalloon';
+  return 'windup';
+}
+
 function simulate(dt) {
   if (!clockFrozen) clock += dt;
   if (doorLock > 0) doorLock = Math.max(0, doorLock - dt);
@@ -1120,12 +1441,17 @@ function simulate(dt) {
   }
 
   // 캐릭터 자세 — 커피를 마시는 동안에는 얼굴이 보이도록 카메라가 정면 대각선으로 돈다.
-  capybara.root.position.set(player.x, 0, player.z);
+  if (slamHop.t >= 0) {
+    slamHop.t += dt;
+    if (slamHop.t >= slamHop.duration) slamHop.t = -1;
+  }
+  const hopOffset = slamHop.t >= 0 ? Math.sin(Math.PI * (slamHop.t / slamHop.duration)) * slamHop.height : 0;
+  capybara.root.position.set(player.x, hopOffset, player.z);
   capybara.root.rotation.y = charYaw;
   let pose = 'idle';
   if (activeAction) pose = actions[activeAction.type].pose;
   else if (combat.on && combat.swing > 0) pose = combat.poseName;
-  else if (combat.on && combat.charging && combat.tool === 'hammer') pose = 'windup';
+  else if (combat.on && combat.charging) pose = chargePose();
   else if (speed > 0.35) pose = 'walk';
   const actionTime = activeAction ? (clock * 1000 - activeAction.started) / 1000 : 0;
   capybara.update(dt, clock, { pose, speed, actionTime });
@@ -1140,6 +1466,7 @@ function simulate(dt) {
 let previous = 0;
 let frameCount = 0;
 let clockFrozen = false;
+let framesPaused = false;
 
 function frame(nowMs) {
   frameCount += 1;
@@ -1148,7 +1475,7 @@ function frame(nowMs) {
   previous = now;
   if (!renderer) return;
 
-  simulate(dt);
+  if (!framesPaused) simulate(dt);
 
   // 카메라 — 커피를 마시는 동안에는 정면 대각선으로 가까이
   const camBlend = drinkCam.blend;
@@ -1219,7 +1546,7 @@ window.__afterbellDebug = {
   hammerOn: () => combat.on,
   setHammer,
   setTool,
-  v: '20261202f',
+  v: '20261202g',
   getTool: () => combat.tool,
   setToolMode,
   setPlayer: (x, z) => {
@@ -1247,6 +1574,21 @@ window.__afterbellDebug = {
     };
   }) : []),
   stats: () => room?.breakables?.stats(),
+  // 물건별 실제 크기·자리 — 통로와 겹침 검증에 쓴다.
+  propBoxes: () => (room?.breakables?.props ?? []).map(prop => ({
+    label: prop.label,
+    type: prop.type,
+    x: Number(prop.center.x.toFixed(2)),
+    z: Number(prop.center.z.toFixed(2)),
+    sx: Number(prop.size.x.toFixed(2)),
+    sy: Number(prop.size.y.toFixed(2)),
+    sz: Number(prop.size.z.toFixed(2)),
+    hits: prop.hits?.() ?? 0,
+    stage: prop.stage?.() ?? null,
+    broken: prop.broken(),
+    distance: Number(prop.distanceTo(player.x, player.z).toFixed(2)),
+    wreck: Boolean(prop.wreck),
+  })),
   strikeNearest: () => {
     const spec = toolSpec();
     const near = room?.breakables?.nearest(player.x, player.z, Math.min(spec.reach + 0.5, 30));
@@ -1272,6 +1614,28 @@ window.__afterbellDebug = {
   toolOn: () => combat.on,
   charge: () => combat.charge,
   charging: () => combat.charging,
+  // 검증용 — 전용 버튼 누르기/떼기와 같은 경로를 그대로 부른다.
+  chargeStart: tool => {
+    if (tool) setTool(tool);
+    return startCharge('debug');
+  },
+  chargeRelease: () => releaseCharge(),
+  setCharge: value => {
+    combat.charging = true;
+    combat.charge = clamp(value, 0, 1);
+    capybara.setChargePower(combat.charge, combat.tool);
+    updateChargeUi();
+    return combat.charge;
+  },
+  chargeState: () => ({
+    tool: combat.tool, charging: combat.charging, charge: Number(combat.charge.toFixed(3)),
+    charged: combat.charged, swing: Number(combat.swing.toFixed(3)), pose: capybara.getPose().name,
+    chargePower: Number(capybara.getChargePower().toFixed(3)),
+    sledge: Boolean(capybara.sledgeVisible?.()),
+    sledgeScale: Number((capybara.sledgeScale?.() ?? 0).toFixed(2)),
+    aura: Boolean(capybara.auraVisible?.()),
+    strikes: chargeStrikes.length,
+  }),
   setView: ({ yaw, pitch, distance }) => {
     if (typeof yaw === 'number') view.yaw = yaw;
     if (typeof pitch === 'number') view.pitch = pitch;
@@ -1376,6 +1740,12 @@ window.__afterbellDebug = {
   freezeClock: on => {
     clockFrozen = Boolean(on);
   },
+  // 검증용 — 실제 프레임 루프의 시간 진행을 멈추고 step()으로만 웄직인다.
+  pause: on => {
+    framesPaused = Boolean(on);
+    return framesPaused;
+  },
+  paused: () => framesPaused,
   setActionTime: seconds => {
     if (activeAction) activeAction.started = clock * 1000 - seconds * 1000;
   },

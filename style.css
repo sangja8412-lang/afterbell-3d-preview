@@ -204,6 +204,91 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
   box-shadow: 0 6px 16px rgba(0, 0, 0, .45), inset 0 -2px 6px rgba(38, 92, 86, .5);
   will-change: transform;
 }
+
+/* ----------------------------- 기 모으기 버튼 ----------------------------- */
+/* 오른쪽 아래 — 조이스틱과 짝을 이루는 둥근 버튼. 채팅 버튼 바로 위에 앉아 서로 겹치지 않는다. */
+.charge-pad {
+  position: absolute; right: 14px;
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 256px + var(--chat-kb, 0px));
+  width: 96px; height: 96px; z-index: 15;
+  --charge-color: #ffcf7a;
+  display: grid; place-items: center;
+  touch-action: none;
+  transition: bottom .18s ease, opacity .18s ease;
+}
+.charge-pad[hidden] { display: none !important; }
+#app[data-space=rest] .charge-pad { display: none !important; }
+#app[data-chat=open] .charge-pad { opacity: 0; pointer-events: none; }
+
+.charge-btn {
+  position: relative; width: 92px; height: 92px; border-radius: 50%;
+  display: grid; place-items: center; padding: 0;
+  touch-action: none; user-select: none; -webkit-user-select: none;
+  background: radial-gradient(circle at 50% 42%, rgba(38, 30, 26, .78), rgba(10, 12, 15, .86));
+  border: 1px solid rgba(255, 190, 130, .34);
+  box-shadow: inset 0 0 20px rgba(0, 0, 0, .5), 0 8px 22px rgba(0, 0, 0, .42);
+  -webkit-backdrop-filter: blur(9px); backdrop-filter: blur(9px);
+  transition: transform .12s ease, border-color .16s, box-shadow .16s;
+  --charge-color: #ffb45a;
+}
+#app[data-tool=fist] .charge-btn { --charge-color: #ff7a3c; }
+#app[data-tool=blaster] .charge-btn { --charge-color: #5cffc8; }
+#app[data-tool=balloon] .charge-btn { --charge-color: #5cb8ff; }
+.charge-btn:active, #app[data-charging=on] .charge-btn { transform: scale(.965); }
+.charge-ring { position: absolute; inset: -2px; width: calc(100% + 4px); height: calc(100% + 4px); transform: rotate(-90deg); }
+.charge-track, .charge-arc { fill: none; stroke-width: 5; stroke-linecap: round; }
+.charge-track { stroke: rgba(255, 255, 255, .14); }
+.charge-arc {
+  stroke: var(--charge-color);
+  filter: drop-shadow(0 0 6px var(--charge-color));
+  transition: stroke-dashoffset .05s linear;
+}
+.charge-glow {
+  position: absolute; inset: 4px; border-radius: 50%; pointer-events: none;
+  background: radial-gradient(circle, rgba(255, 176, 84, .46) 0%, transparent 68%);
+  opacity: 0; transition: opacity .18s;
+}
+#app[data-tool=fist] .charge-glow { background: radial-gradient(circle, rgba(255, 122, 60, .46) 0%, transparent 68%); }
+#app[data-tool=blaster] .charge-glow { background: radial-gradient(circle, rgba(92, 255, 200, .42) 0%, transparent 68%); }
+#app[data-tool=balloon] .charge-glow { background: radial-gradient(circle, rgba(92, 184, 255, .42) 0%, transparent 68%); }
+#app[data-charging=on] .charge-glow { opacity: .9; }
+.charge-icon { position: relative; font-size: 27px; line-height: 1; filter: drop-shadow(0 1px 4px rgba(0, 0, 0, .6)); }
+.charge-caption {
+  position: absolute; bottom: 12px; left: 0; right: 0; text-align: center;
+  font-size: 9px; font-weight: 850; letter-spacing: -.02em;
+  color: #ffe0b8; text-shadow: 0 1px 3px rgba(0, 0, 0, .9);
+}
+.charge-btn.full {
+  border-color: var(--charge-color);
+  box-shadow: inset 0 0 26px rgba(255, 160, 60, .3), 0 0 22px var(--charge-color), 0 8px 22px rgba(0, 0, 0, .42);
+  animation: charge-full .5s ease-in-out infinite alternate;
+}
+.charge-btn.full .charge-caption { color: #fff3c8; font-size: 10px; }
+@keyframes charge-full { from { transform: scale(1); } to { transform: scale(1.05); } }
+
+/* 100% 순간 — 테두리 바깥으로 불티가 튼다 */
+.charge-spark {
+  position: absolute; width: 7px; height: 7px; border-radius: 50%;
+  background: var(--charge-color, #ffcf7a); box-shadow: 0 0 10px var(--charge-color, #ffcf7a);
+  opacity: 0; pointer-events: none;
+}
+.charge-pad:has(.charge-btn.full) .charge-spark { animation: charge-spark .62s ease-out infinite; }
+.charge-spark.a { top: 2px; left: 18px; }
+.charge-spark.b { bottom: 8px; right: 6px; animation-delay: .2s; }
+.charge-spark.c { top: 26px; right: -2px; animation-delay: .4s; }
+@keyframes charge-spark {
+  0% { opacity: 0; transform: scale(.4) translateY(0); }
+  35% { opacity: 1; }
+  100% { opacity: 0; transform: scale(.1) translateY(-14px); }
+}
+
+/* 필살기 착탄 — 화면 전체가 한 번 번쩍인다 */
+#app.slam-flash::after {
+  content: ''; position: absolute; inset: 0; pointer-events: none; z-index: 30;
+  background: radial-gradient(circle at 50% 62%, rgba(255, 224, 170, .5), rgba(255, 120, 40, .16) 42%, transparent 72%);
+  animation: slam-flash .34s ease-out forwards;
+}
+@keyframes slam-flash { 0% { opacity: .95; } 100% { opacity: 0; } }
 .joy-dot { position: absolute; width: 4px; height: 4px; border-radius: 50%; background: rgba(238, 248, 246, .32); }
 .joy-dot.up { top: 8px; }
 .joy-dot.down { bottom: 8px; }
@@ -731,11 +816,17 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
 @media (prefers-reduced-motion: reduce) {
   .scene-tip, .rack-controls.rack-outage button, #mission-panel, .scrim, .toast { animation: none !important; }
   .scene-flash::after { display: none; }
+  .charge-btn.full { animation: none; }
+  .charge-pad .charge-spark { display: none; }
+  #app.slam-flash::after { display: none; }
 }
 
 @media (max-height: 700px) {
   .joystick { width: 92px; height: 92px; bottom: calc(env(safe-area-inset-bottom, 0px) + 124px); }
   #app[data-mode=hammer] .joystick { bottom: calc(env(safe-area-inset-bottom, 0px) + 178px); }
+  .charge-pad { width: 86px; height: 86px; bottom: calc(env(safe-area-inset-bottom, 0px) + 240px + var(--chat-kb, 0px)); }
+  .charge-btn { width: 82px; height: 82px; }
+  .charge-icon { font-size: 24px; }
   .tools button { height: 28px; font-size: 9.5px; }
   .stick { width: 40px; height: 40px; }
   .actions button { height: 50px; }

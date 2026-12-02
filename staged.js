@@ -8,7 +8,7 @@
 //   · 다시 채우기(reset)로 모든 부위·파편·흔적을 원래대로 돌린다.
 // 부서진 상태는 이 화면의 3D 지오메트리에만 남는다.
 
-import { sfx } from './audio.js?v=20261202f';
+import { sfx } from './audio.js?v=20261202g';
 
 export const STAGES = ['정상', '외관 손상', '기능 이상', '부품 탈락', '최종 붕괴'];
 
@@ -226,11 +226,14 @@ export function createStaged(THREE, config) {
     fireGlow = null,
     collapseToast = '',
     collapseAt = 0.68,
+    scale = 1,
     onUpdate = null,
     onReset = null,
     onCollapse = null,
   } = config;
 
+  // 차체를 통째로 키울 때 쓴다(사이버트럭 대형화). 모델 좌표는 그대로 두고 root만 확대한다.
+  if (scale !== 1) group.scale.setScalar(scale);
   const crackTex = [crackTexture(THREE, 0), crackTexture(THREE, 1.1), crackTexture(THREE, 2.2), crackTexture(THREE, 3.1)];
   const scuffTex = [scuffTexture(THREE), scuffTexture(THREE, '240,236,224')];
   const parts = [];
@@ -643,7 +646,8 @@ export function createStaged(THREE, config) {
     const local = shell.worldToLocal(new THREE.Vector3(x, 0.9, z));
     const dx = Math.max(0, Math.abs(local.x) - half.x);
     const dz = Math.max(0, Math.abs(local.z) - half.z);
-    return Math.hypot(dx, dz);
+    // 로컬 좌표로 잰 거리를 실제 월드 거리로 되돌린다(확대한 차체에서도 사거리가 맞도록).
+    return Math.hypot(dx, dz) * scale;
   }
 
   function nextTarget(fromX, fromZ) {

@@ -1,5 +1,5 @@
-import { equipBadge, enterSmash, playAction, updateStationProgress, visitStation, setRackFailure } from './walk.js?v=20261202f';
-import { audioMuted, sfx, startHum as startHumEngine, toggleMute, unlockAudio } from './audio.js?v=20261202f';
+import { equipBadge, enterSmash, playAction, updateStationProgress, visitStation, setRackFailure } from './walk.js?v=20261202g';
+import { audioMuted, sfx, startHum as startHumEngine, toggleMute, unlockAudio } from './audio.js?v=20261202g';
 
 const start = document.querySelector('#mission-start');
 const panel = document.querySelector('#mission-panel');

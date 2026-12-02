@@ -178,6 +178,94 @@ export function createCapybara(THREE) {
   hammer.visible = false;
   arms[1].shoulder.add(hammer);
 
+  /* ---------------- 기 모으기 — 오함마 · 오라 · 총구 응축 ---------------- */
+
+  // 오라 텍스처(부드러운 원형 빛)
+  const auraTexture = (() => {
+    const el = document.createElement('canvas');
+    el.width = 96;
+    el.height = 96;
+    const ctx = el.getContext('2d');
+    const grad = ctx.createRadialGradient(48, 48, 2, 48, 48, 46);
+    grad.addColorStop(0, 'rgba(255,255,255,0.95)');
+    grad.addColorStop(0.32, 'rgba(255,220,170,0.55)');
+    grad.addColorStop(1, 'rgba(255,150,60,0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 96, 96);
+    const texture = new THREE.CanvasTexture(el);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    return texture;
+  })();
+  const auraSprite = (color, size) => {
+    const sprite = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: auraTexture, color, transparent: true, depthWrite: false, depthTest: false,
+      blending: THREE.AdditiveBlending, toneMapped: false, opacity: 0,
+    }));
+    sprite.scale.setScalar(size);
+    sprite.visible = false;
+    sprite.renderOrder = 6;
+    return sprite;
+  };
+
+  // 거대 오함마(대형 슬레지해머) — 기를 모으면 망치 대신 이게 손에 들린다.
+  const sledge = new THREE.Group();
+  const sledgeSteel = new THREE.MeshStandardMaterial({ color: 0x8b959d, roughness: 0.22, metalness: 0.98, envMapIntensity: 1.9 });
+  const sledgeChrome = new THREE.MeshStandardMaterial({ color: 0xd7dee3, roughness: 0.14, metalness: 1, envMapIntensity: 2.2 });
+  const sledgeDark = new THREE.MeshStandardMaterial({ color: 0x2a2f33, roughness: 0.62, metalness: 0.5 });
+  const sledgeGripMat = new THREE.MeshStandardMaterial({ color: 0x1c1f22, roughness: 0.9, metalness: 0.2 });
+  // 날 부분이 기를 모을수록 붉게 달아오른다.
+  const sledgeEdgeMat = new THREE.MeshBasicMaterial({ color: 0xffb45a, toneMapped: false });
+  const HEAD_Y = -0.9;
+  const sledgeShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.048, 1.04, 14), sledgeSteel);
+  sledgeShaft.position.y = -0.52;
+  const sledgeGrip = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.36, 12), sledgeGripMat);
+  sledgeGrip.position.y = -0.3;
+  const sledgeWrap = new THREE.Mesh(new THREE.TorusGeometry(0.055, 0.012, 6, 14), sledgeDark);
+  sledgeWrap.rotation.x = Math.PI / 2;
+  sledgeWrap.position.y = -0.14;
+  const sledgeCollar = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.075, 0.1, 14), sledgeDark);
+  sledgeCollar.position.y = HEAD_Y + 0.13;
+  // 머리 — 묵직한 원통 강철 머리에 크롬 때림면, 가운데는 기를 모으면 달아오르는 열 띠.
+  const sledgeHead = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.17, 0.5, 20), sledgeSteel);
+  sledgeHead.rotation.x = Math.PI / 2;
+  sledgeHead.position.y = HEAD_Y;
+  sledgeHead.castShadow = true;
+  const sledgeFaceA = new THREE.Mesh(new THREE.CylinderGeometry(0.178, 0.178, 0.06, 20), sledgeChrome);
+  sledgeFaceA.rotation.x = Math.PI / 2;
+  sledgeFaceA.position.set(0, HEAD_Y, 0.27);
+  const sledgeFaceB = sledgeFaceA.clone();
+  sledgeFaceB.position.z = -0.27;
+  // 가운데 열 띠 — 기를 모을수록 붉게 빛난다.
+  const sledgeEdgeA = new THREE.Mesh(new THREE.CylinderGeometry(0.181, 0.181, 0.07, 20), sledgeEdgeMat);
+  sledgeEdgeA.rotation.x = Math.PI / 2;
+  sledgeEdgeA.position.set(0, HEAD_Y, 0);
+  const sledgeEdgeB = new THREE.Mesh(new THREE.TorusGeometry(0.183, 0.012, 8, 22), sledgeEdgeMat);
+  sledgeEdgeB.rotation.y = Math.PI / 2;
+  sledgeEdgeB.position.set(0, HEAD_Y, 0.12);
+  const sledgeAura = auraSprite(0xffb058, 0.9);
+  sledgeAura.position.set(0, HEAD_Y, 0);
+  sledgeAura.material.depthTest = false;
+  sledgeAura.renderOrder = 6;
+  sledge.add(sledgeShaft, sledgeGrip, sledgeWrap, sledgeCollar, sledgeHead, sledgeFaceA, sledgeFaceB, sledgeEdgeA, sledgeEdgeB, sledgeAura);
+  sledge.position.set(0.02, -0.22, 0.06);
+  sledge.rotation.x = -0.08;
+  sledge.scale.setScalar(0.9);
+  sledge.visible = false;
+  arms[1].shoulder.add(sledge);
+
+  // 주먹 오라 — 양 앞발에 붉은 열기
+  const fistAuras = arms.map(() => {
+    const sprite = auraSprite(0xff7a3c, 0.34);
+    return sprite;
+  });
+  arms[0].paw.add(fistAuras[0]);
+  arms[1].paw.add(fistAuras[1]);
+
+  // 캐릭터를 감싸는 기의 빛 — 도구별 색을 켠다.
+  const chargeLight = new THREE.PointLight(0xffa04a, 0, 3.4, 2);
+  chargeLight.position.set(0, 0.5, 0.12);
+  torso.add(chargeLight);
+
   // 오른손에 쥐는 장난감 블라스터 — 원거리 도구
   const blaster = new THREE.Group();
   const blasterShell = new THREE.MeshStandardMaterial({ color: 0xff9a3c, roughness: 0.42, metalness: 0.25 });
@@ -215,6 +303,26 @@ export function createCapybara(THREE) {
   balloonGear.position.set(0, -0.28, 0.02);
   balloonGear.visible = false;
   arms[0].shoulder.add(balloonGear);
+
+  // 물풍선에 모이는 물빛
+  const balloonAura = auraSprite(0x6cc8ff, 0.4);
+  balloonGear.add(balloonAura);
+
+  // 블라스터 총구에 응축되는 에너지
+  const muzzleCore = new THREE.Mesh(
+    new THREE.SphereGeometry(0.09, 14, 12),
+    new THREE.MeshBasicMaterial({ color: 0xbafff0, transparent: true, opacity: 0, toneMapped: false }),
+  );
+  muzzleCore.position.set(0, -0.46, 0);
+  const muzzleRing = new THREE.Mesh(
+    new THREE.TorusGeometry(0.09, 0.014, 8, 20),
+    new THREE.MeshBasicMaterial({ color: 0x7dffd6, transparent: true, opacity: 0, toneMapped: false }),
+  );
+  muzzleRing.rotation.x = Math.PI / 2;
+  muzzleRing.position.set(0, -0.46, 0);
+  const muzzleAura = auraSprite(0x7dffd0, 0.3);
+  muzzleAura.position.set(0, -0.46, 0);
+  blaster.add(muzzleCore, muzzleRing, muzzleAura);
 
   // 오른손에 쥐는 커피 머그컵 — 손잡이·갈색 커피면·올라가는 김까지.
   // 팔 회전에 휘둘리지 않도록 몸통(torso)에 매달고, 매 프레임 손(앞발) 위치와 입 앞 위치를
@@ -345,6 +453,7 @@ export function createCapybara(THREE) {
   let gear = 'none';
   let balloonHeld = true;
   let swingHold = 0;
+  let chargePower = 0;
 
   function setPoseState(next) {
     if (next === poseName) return;
@@ -407,16 +516,129 @@ export function createCapybara(THREE) {
       return out;
     }
     if (name === 'windup') {
+      // 오함마를 오른쪽 어깨 너머로 치켜들고 기를 모은다 — 카메라 쪽으로 머리가 오지 않게 옆으로.
       const wobble = Math.sin(t * 6) * 0.05;
       out.armRx = -2.5 + wobble;
-      out.armRz = -0.18;
-      out.armLx = -1.05;
-      out.armLz = 0.42;
-      out.bodyX = -0.18;
-      out.headX = -0.14;
-      out.twist = 0.1;
-      out.legLx = -0.1;
-      out.legRx = 0.12;
+      out.armRz = -0.92 - wobble * 0.4;
+      out.armLx = -1.6;
+      out.armLz = 0.5;
+      out.bodyX = -0.16;
+      out.headX = -0.12;
+      out.twist = -0.1;
+      out.legLx = -0.12;
+      out.legRx = 0.14;
+      return out;
+    }
+    // 기 모으기 자세 — 도구마다 몸을 웅크리고 힘을 쥔다.
+    if (name === 'coilFist') {
+      const shakeT = Math.sin(t * 26) * chargePower * 0.05;
+      out.armLx = 0.5 + shakeT;
+      out.armRx = 0.5 - shakeT;
+      out.armLz = 0.34;
+      out.armRz = -0.34;
+      out.bodyX = 0.24;
+      out.bodyY = -0.06 - chargePower * 0.03;
+      out.headX = 0.18;
+      out.legLx = -0.22;
+      out.legRx = 0.22;
+      return out;
+    }
+    if (name === 'aimBlaster') {
+      out.armRx = -1.52 + Math.sin(t * 22) * chargePower * 0.04;
+      out.armRz = -0.1;
+      out.armLx = -1.2;
+      out.armLz = 0.3;
+      out.bodyX = 0.06;
+      out.headX = 0.06;
+      out.legLx = -0.14;
+      out.legRx = 0.14;
+      return out;
+    }
+    if (name === 'hoistBalloon') {
+      const shakeT = Math.sin(t * 20) * chargePower * 0.05;
+      out.armLx = -2.5 + shakeT;
+      out.armLz = 0.24;
+      out.armRx = -1.6 - shakeT;
+      out.armRz = -0.3;
+      out.bodyX = -0.2;
+      out.headX = -0.22;
+      out.legLx = -0.12;
+      out.legRx = 0.14;
+      return out;
+    }
+    // 오함마 내리찍기 — 두 손으로 머리 위까지 젖혔다가 힘껏 내리꽂는다.
+    if (name === 'sledge') {
+      const p = Math.min(1, swingHold / 0.86);
+      const raise = easeOut(Math.min(1, p / 0.34));
+      const slam = p < 0.34 ? 0 : easeOut(Math.min(1, (p - 0.34) / 0.26));
+      const settle = p < 0.6 ? 0 : Math.min(1, (p - 0.6) / 0.4);
+      // 오른쪽 어깨 위로 크게 치켜들었다(raise)가 정면 아래로 내리꽂는다(slam).
+      let rx = 0.08 + (-2.55 - 0.08) * raise;
+      rx += (1.12 - rx) * slam;
+      rx += (0.18 - rx) * settle;
+      let rz = -0.16 + (-0.98 + 0.16) * raise;
+      rz += (-0.3 - rz) * slam;
+      rz += (-0.16 - rz) * settle;
+      out.armRx = rx;
+      out.armRz = rz;
+      out.armLx = rx * 0.85 - 0.2;
+      out.armLz = 0.3;
+      out.bodyX = -0.22 * raise + 0.6 * slam - 0.6 * settle;
+      out.headX = -0.24 * raise + 0.42 * slam - 0.42 * settle;
+      out.bodyY = 0.05 * raise - 0.09 * slam;
+      out.legLx = -0.2 * raise + 0.34 * slam;
+      out.legRx = 0.2 * raise - 0.34 * slam;
+      out.twist = 0.14 * raise - 0.2 * slam;
+      return out;
+    }
+    // 천둥 어퍼컷 — 웅크렸다가 폭발적으로 위로 뻗는다.
+    if (name === 'uppercut') {
+      const p = Math.min(1, swingHold / 0.7);
+      const coil = p < 0.24 ? easeOut(p / 0.24) : 1 - easeOut(Math.min(1, (p - 0.24) / 0.18));
+      const rise = p < 0.24 ? 0 : easeOut(Math.min(1, (p - 0.24) / 0.2));
+      const settle = p < 0.48 ? 0 : Math.min(1, (p - 0.48) / 0.52);
+      out.armRx = 0.55 * coil - 2.85 * rise + 2.3 * settle;
+      out.armRz = -0.2 - 0.16 * rise;
+      out.armLx = 0.2 * coil - 1.5 * rise + 1.3 * settle;
+      out.armLz = 0.3;
+      out.bodyY = -0.08 * coil + 0.14 * rise;
+      out.bodyX = 0.2 * coil - 0.34 * rise + 0.16 * settle;
+      out.headX = 0.16 * coil - 0.34 * rise;
+      out.legLx = -0.24 * coil + 0.18 * rise;
+      out.legRx = 0.24 * coil - 0.18 * rise;
+      return out;
+    }
+    // 플라즈마 캐논 — 양팔로 버티다 발사 반동에 상체가 젖혀진다.
+    if (name === 'chargeShoot') {
+      const p = Math.min(1, swingHold / 0.62);
+      const brace = easeOut(Math.min(1, p / 0.16));
+      const kick = p < 0.2 ? 0 : Math.sin(Math.PI * Math.min(1, (p - 0.2) / 0.4));
+      out.armRx = -1.62 + 0.12 * kick - 0.5 * (1 - brace);
+      out.armRz = -0.08;
+      out.armLx = -1.3 + 0.3 * kick;
+      out.armLz = 0.26;
+      out.bodyX = 0.06 - 0.34 * kick;
+      out.headX = 0.04 - 0.18 * kick;
+      out.legLx = -0.16 - 0.12 * kick;
+      out.legRx = 0.16 + 0.12 * kick;
+      out.twist = -0.08 * kick;
+      return out;
+    }
+    // 초대형 워터밤 — 머리 위로 크게 젖혀 두 손으로 내던진다.
+    if (name === 'bigThrow') {
+      const p = Math.min(1, swingHold / 0.74);
+      const wind = easeOut(Math.min(1, p / 0.42));
+      const hurl = p < 0.42 ? 0 : easeOut(Math.min(1, (p - 0.42) / 0.18));
+      const settle = p < 0.6 ? 0 : Math.min(1, (p - 0.6) / 0.4);
+      out.armLx = -0.4 - 2.3 * wind + 2.7 * hurl - 2.2 * settle;
+      out.armLz = 0.2;
+      out.armRx = -0.5 - 1.9 * wind + 2.2 * hurl - 1.8 * settle;
+      out.armRz = -0.28;
+      out.bodyX = -0.26 * wind + 0.42 * hurl - 0.3 * settle;
+      out.headX = -0.24 * wind + 0.3 * hurl;
+      out.legLx = -0.18 * wind + 0.2 * hurl;
+      out.legRx = 0.18 * wind - 0.2 * hurl;
+      out.twist = 0.2 * wind - 0.24 * hurl;
       return out;
     }
     if (name === 'punchL' || name === 'punchR') {
@@ -512,6 +734,56 @@ export function createCapybara(THREE) {
 
   let cupVisible = false;
 
+  // 기를 모으는 동안 도구에 붙는 빛 — 오함마·주먹 오라·총구 응축·물빛.
+  function applyChargeFx(t, name) {
+    const p = Math.max(0, Math.min(1, chargePower));
+    const live = p > 0.015 && name !== 'drink' && name !== 'offer';
+    const pulse = 0.82 + Math.sin(t * (9 + p * 16)) * 0.18;
+    // 오함마
+    if (sledge.visible) {
+      const grow = (0.9 + p * 0.3) * (1 + Math.sin(t * 11) * 0.02 * p);
+      sledge.scale.setScalar(grow);
+      sledge.rotation.x = -0.1 - p * 0.18;
+      sledgeAura.material.opacity = live ? 0.22 + p * 0.5 : 0;
+      sledgeAura.scale.setScalar((0.42 + p * 0.42) * pulse);
+      sledgeEdgeMat.color.setRGB(1, 0.42 + 0.4 * p, 0.1 + 0.34 * p);
+    }
+    // 주먹
+    for (const aura of fistAuras) {
+      const on = live && gear === 'fist';
+      aura.visible = on;
+      if (on) {
+        aura.material.opacity = 0.45 + p * 0.55;
+        aura.scale.setScalar((0.26 + p * 0.62) * pulse);
+      }
+    }
+    // 블라스터 총구
+    const muzzleOn = live && gear === 'blaster';
+    muzzleCore.material.opacity = muzzleOn ? 0.55 + p * 0.45 : 0;
+    muzzleCore.scale.setScalar(muzzleOn ? (0.45 + p * 2.4) * pulse : 0.4);
+    muzzleRing.material.opacity = muzzleOn ? 0.4 + p * 0.6 : 0;
+    muzzleRing.scale.setScalar(muzzleOn ? (0.8 + p * 1.5) * pulse : 1);
+    muzzleRing.rotation.z = t * (3 + p * 8);
+    muzzleAura.visible = muzzleOn;
+    if (muzzleOn) {
+      muzzleAura.material.opacity = 0.4 + p * 0.55;
+      muzzleAura.scale.setScalar((0.22 + p * 0.8) * pulse);
+    }
+    // 물풍선
+    const balloonOn = live && gear === 'balloon';
+    const grow = balloonOn ? 1 + p * 1.25 : 1;
+    balloonBall.scale.set(grow, grow * 1.12, grow);
+    balloonKnot.scale.setScalar(balloonOn ? 1 + p * 0.7 : 1);
+    balloonKnot.position.y = -0.14 * (balloonOn ? 1 + p * 0.7 : 1);
+    balloonAura.visible = balloonOn;
+    if (balloonOn) {
+      balloonAura.material.opacity = 0.3 + p * 0.55;
+      balloonAura.scale.setScalar((0.3 + p * 1.1) * pulse);
+    }
+    // 캐릭터를 감싸는 빛 — 도구 색으로 번진다.
+    chargeLight.intensity = live ? p * p * 2.4 : 0;
+  }
+
   function update(dt, time, state) {
     const speed = state?.speed ?? 0;
     const name = state?.pose ?? 'idle';
@@ -526,7 +798,8 @@ export function createCapybara(THREE) {
       : gear === 'balloon' ? [-0.95, -0.34] : null;
     if (carry && name !== 'swing' && name !== 'drink' && name !== 'offer'
       && name !== 'punchL' && name !== 'punchR' && name !== 'shoot'
-      && name !== 'throw' && name !== 'windup') {
+      && name !== 'throw' && name !== 'windup' && name !== 'sledge' && name !== 'uppercut'
+      && name !== 'chargeShoot' && name !== 'bigThrow') {
       const bob = name === 'walk' ? Math.sin(walkPhase) * 0.12 : Math.sin(time * 1.7) * 0.04;
       if (gear === 'balloon') {
         desired.armLx = carry[0] + bob;
@@ -554,11 +827,15 @@ export function createCapybara(THREE) {
     arms[1].shoulder.rotation.x = pose.armRx;
     arms[1].shoulder.rotation.z = pose.armRz;
 
-    const hammerVisible = gear === 'hammer' && name !== 'drink' && name !== 'offer';
+    const sledgeOn = gear === 'hammer' && chargePower > 0.02 && name !== 'drink' && name !== 'offer';
+    if (sledge.visible !== sledgeOn) sledge.visible = sledgeOn;
+    const hammerVisible = gear === 'hammer' && !sledgeOn && name !== 'drink' && name !== 'offer';
     if (hammer.visible !== hammerVisible) hammer.visible = hammerVisible;
     blaster.visible = gear === 'blaster' && name !== 'drink' && name !== 'offer';
     balloonGear.visible = gear === 'balloon' && balloonHeld && name !== 'drink' && name !== 'offer';
-    if (name === 'swing' || name === 'punchL' || name === 'punchR' || name === 'shoot' || name === 'throw') swingHold += dt;
+    applyChargeFx(time, name);
+    if (name === 'swing' || name === 'punchL' || name === 'punchR' || name === 'shoot' || name === 'throw'
+      || name === 'sledge' || name === 'uppercut' || name === 'chargeShoot' || name === 'bigThrow') swingHold += dt;
 
     const wantCup = name === 'drink' || name === 'offer';
     if (wantCup !== cupVisible) {
@@ -607,9 +884,12 @@ export function createCapybara(THREE) {
   return {
     root,
     update,
-    parts: { torso, head, cup },
+    parts: { torso, head, cup, sledge, hammer, blaster, balloonGear },
     setPose: setPoseState,
     getPose: () => ({ ...pose, name: poseName }),
+    sledgeVisible: () => sledge.visible,
+    sledgeScale: () => sledge.scale.x,
+    auraVisible: () => sledgeAura.material.opacity > 0.05 || fistAuras.some(a => a.visible) || muzzleCore.material.opacity > 0.05 || balloonAura.visible,
     setGear(next) {
       gear = next ?? 'none';
       if (gear !== 'hammer') swingHold = 0;
@@ -617,6 +897,25 @@ export function createCapybara(THREE) {
       blaster.visible = gear === 'blaster';
       balloonGear.visible = gear === 'balloon' && balloonHeld;
     },
+    // 기 모으기 세기(0~1) — 오함마 크기·오라·총구 응축이 함께 자란다.
+    setChargePower(power, tool = gear) {
+      chargePower = Math.max(0, Math.min(1, power || 0));
+      if (tool === 'hammer') chargeLight.color.setHex(0xffa445);
+      else if (tool === 'fist') chargeLight.color.setHex(0xff6a34);
+      else if (tool === 'blaster') chargeLight.color.setHex(0x62ffcf);
+      else if (tool === 'balloon') chargeLight.color.setHex(0x5cb8ff);
+      if (chargePower <= 0.001) {
+        sledge.visible = false;
+        for (const aura of fistAuras) aura.visible = false;
+        muzzleCore.material.opacity = 0;
+        muzzleRing.material.opacity = 0;
+        muzzleAura.visible = false;
+        balloonAura.visible = false;
+        chargeLight.intensity = 0;
+      }
+      return chargePower;
+    },
+    getChargePower: () => chargePower,
     setHammer(on) {
       this.setGear(on ? 'hammer' : 'none');
     },

@@ -5,7 +5,7 @@
 
 import {
   createStaged, canvasTexture, box, cylinder, quad, makeDentable,
-} from './staged.js?v=20261202f';
+} from './staged.js?v=20261202g';
 
 const rnd = (a, b) => a + Math.random() * (b - a);
 
@@ -37,7 +37,8 @@ function truckMaterials(THREE) {
 }
 
 export function buildCybertruck(THREE, options = {}) {
-  const { fx, reduced = false } = options;
+  // scale — 테슬라 차고의 주인공답게 일반 Model Y보다 확실히 큰 차체(기본 1.5배).
+  const { fx, reduced = false, scale = 1.5 } = options;
   const root = new THREE.Group();
   const shell = new THREE.Group();
   root.add(shell);
@@ -255,7 +256,7 @@ export function buildCybertruck(THREE, options = {}) {
   const baseTilt = { x: 0, z: 0 };
 
   const engine = createStaged(THREE, {
-    fx, reduced, group: root, shell,
+    fx, reduced, group: root, shell, scale,
     label: '사이버트럭',
     kind: 'car',
     size: { w: 1.98, d: 4.9, h: 1.86 },
@@ -461,6 +462,7 @@ export function buildCybertruck(THREE, options = {}) {
 
   const api = engine.finish();
   api.partIds = { glassParts, frunkPart, tonneauPart, doorParts, wheelParts, bumperParts, lightParts, bodyPart };
+  api.scale = scale;
   void glassParts; void frunkPart; void tonneauPart; void doorParts; void wheelParts; void bumperParts; void lightParts; void bodyPart;
   return api;
 }

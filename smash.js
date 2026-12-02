@@ -1,10 +1,10 @@
 // 부수기 시스템 — 방 안에 놓인 가구·장비를 캐릭터가 망치로 직접 부순다.
 // 부서진 상태는 이 화면의 3D 지오메트리에만 남는다(예약·커피·배지 저장은 건드리지 않는다).
 
-import { sfx } from './audio.js?v=20261202f';
-import { buildWreck } from './tesla.js?v=20261202f';
-import { buildCybertruck } from './cybertruck.js?v=20261202f';
-import { buildCluster, buildFabLine } from './machines.js?v=20261202f';
+import { sfx } from './audio.js?v=20261202g';
+import { buildWreck } from './tesla.js?v=20261202g';
+import { buildCybertruck } from './cybertruck.js?v=20261202g';
+import { buildCluster, buildFabLine } from './machines.js?v=20261202g';
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const rnd = (a, b) => a + Math.random() * (b - a);
@@ -316,11 +316,57 @@ function createFx(THREE, parent) {
   const animations = [];
   let shakeAmount = 0;
 
+  // 필살기 충격파 — 바닥으로 퍼지는 고리들과 사방으로 튀는 파편·불티.
+  const ringGeo = new THREE.RingGeometry(0.44, 0.86, 72);
+  const shockRings = [];
+  const chips_geo = new THREE.TetrahedronGeometry(0.075);
+  const chips_mat = new THREE.MeshStandardMaterial({ color: 0xb9c0c4, roughness: 0.46, metalness: 0.68, flatShading: true });
+
+  function shockwave(point, { power = 2, color = [1, 0.8, 0.42], rings = 3, scale = 1 } = {}) {
+    const tint = new THREE.Color(color[0], color[1], color[2]);
+    for (let i = 0; i < rings; i += 1) {
+      const material = new THREE.MeshBasicMaterial({
+        color: tint.clone().lerp(new THREE.Color(0xffffff), i === 0 ? 0.45 : 0.1),
+        transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending, toneMapped: false,
+      });
+      const mesh = new THREE.Mesh(ringGeo, material);
+      mesh.rotation.x = -Math.PI / 2;
+      mesh.position.set(point.x, 0.04 + i * 0.012, point.z);
+      mesh.scale.setScalar(0.4);
+      parent.add(mesh);
+      shockRings.push({
+        mesh, t: -i * 0.065, life: 0.62 + i * 0.18,
+        reach: (2.0 + power * 1.0 + i * 0.85) * scale, maxOpacity: i === 0 ? 1 : Math.max(0.2, 0.72 - i * 0.11),
+      });
+    }
+    // 바닥 먼지 고리 — 고리보다 느리게 번진다.
+    sparks.burst(new THREE.Vector3(point.x, 0.22, point.z), new THREE.Vector3(0, 1, 0), Math.round(16 * scale), [0.62, 0.58, 0.5], 1.5 + power * 0.3);
+  }
+
+  function chips(point, count = 14, color = 0xa9b2b6) {
+    for (let i = 0; i < count; i += 1) {
+      const mesh = new THREE.Mesh(chips_geo, chips_mat.clone());
+      mesh.material.color.setHex(color);
+      const size = rnd(0.6, 1.5);
+      mesh.scale.setScalar(size);
+      mesh.position.set(point.x + rnd(-0.25, 0.25), Math.max(0.2, point.y + rnd(-0.2, 0.45)), point.z + rnd(-0.25, 0.25));
+      parent.add(mesh);
+      debris.fall(mesh, {
+        velocity: [rnd(-4.6, 4.6), rnd(2.2, 6.4), rnd(-4.6, 4.6)],
+        spin: [rnd(-11, 11), rnd(-11, 11), rnd(-11, 11)],
+        radius: 0.06 * size,
+      });
+    }
+  }
+
   return {
     sparks,
     debris,
     parent,
     burst(point, normal, count, color, power) { sparks.burst(point, normal, count, color, power); },
+    shockwave,
+    chips,
     flash(point, power = 1) {
       flashLight.position.copy(point);
       flashLight.intensity = Math.max(flashLight.intensity, 26 * power);
@@ -331,6 +377,20 @@ function createFx(THREE, parent) {
     update(dt) {
       sparks.update(dt);
       debris.update(dt);
+      for (let i = shockRings.length - 1; i >= 0; i -= 1) {
+        const ring = shockRings[i];
+        ring.t += dt;
+        if (ring.t < 0) continue;
+        const p = Math.min(1, ring.t / ring.life);
+        const ease = 1 - Math.pow(1 - p, 2.2);
+        ring.mesh.scale.setScalar(0.4 + ease * ring.reach);
+        ring.mesh.material.opacity = Math.max(0, ring.maxOpacity * (1 - p) * (p < 0.12 ? p / 0.12 : 1));
+        if (p >= 1) {
+          parent.remove(ring.mesh);
+          ring.mesh.material.dispose();
+          shockRings.splice(i, 1);
+        }
+      }
       if (flashLight.intensity > 0) {
         flashLight.intensity = Math.max(0, flashLight.intensity - dt * 120);
       }
@@ -349,6 +409,8 @@ function createFx(THREE, parent) {
     clear() {
       sparks.clear();
       debris.clear();
+      for (const ring of shockRings) { parent.remove(ring.mesh); ring.mesh.material.dispose(); }
+      shockRings.length = 0;
       animations.length = 0;
       flashLight.intensity = 0;
       shakeAmount = 0;
@@ -1132,9 +1194,9 @@ const LAYOUT = {
     { t: 'charger', x: -9.1, z: 5.0, r: Math.PI / 2 },
     { t: 'charger', x: -9.1, z: 6.4, r: Math.PI / 2 },
     { t: 'charger', x: 9.1, z: 5.0, r: -Math.PI / 2 },
-    { t: 'bench', x: -9.0, z: 15.6, r: 0.1 },
+    { t: 'bench', x: -10.6, z: 17.6, r: 0.1 },
     { t: 'bench', x: 6.4, z: 15.8, r: -0.12 },
-    { t: 'tires', x: -9.0, z: 12.4, r: 0 },
+    { t: 'tires', x: -10.9, z: 9.6, r: 0 },
     { t: 'tires', x: 9.1, z: 12.6, r: 0, count: 2 },
     { t: 'tires', x: -2.2, z: 20.6, r: 0, count: 3 },
     { t: 'drum', x: 2.6, z: 21.0, r: 0, color: 0x7a6a4a },
@@ -1147,21 +1209,22 @@ const LAYOUT = {
     { t: 'car', x: 0, z: 10.6, r: 0.08, color: 0xe8e3d8, label: 'Model Y · 폐차' },
     { t: 'crate', x: -4.4, z: 18.4, r: 0.2 },
     { t: 'w-screen', x: -11.84, z: 17.6, r: Math.PI / 2, y: 2.5, label: '쇼룸 스크린' },
-    // 사이버트럭 — 각진 스테인리스 차체, 부위별 다단계 파괴
-    { t: 'cybertruck', x: -6.2, z: 13.0, r: 0.42 },
+    // 사이버트럭 — 각진 스테인리스 차체, 부위별 다단계 파괴.
+    // 일반 Model Y보다 1.5배 큰 차체라 앞뒤 7.4m를 비워 두고 왼쪽 벽 기둥 자리에 세운다.
+    { t: 'cybertruck', x: -6.9, z: 13.6, r: 0.12, scale: 1.5 },
     // 색이 다른 폐차 한 대 더 — 스폰 오른쪽 벽을 따라
     { t: 'car', x: 7.15, z: 21.9, r: 0.1, color: 0x4f6b4a, label: 'Model Y · 올리브 폐차' },
     // 뜯겨 나온 문·범퍼·보닛 — 벽에 기대어 놓았다
     { t: 'part', part: 'door', x: -9.85, z: 14.2, r: Math.PI / 2, color: 0x8f2f2f, label: '뜯긴 문 · 레드' },
     { t: 'part', part: 'door', x: 9.85, z: 9.2, r: -Math.PI / 2, color: 0x2f6f8f, label: '뜯긴 문 · 블루' },
-    { t: 'part', part: 'bumper', x: -9.55, z: 10.1, r: 0.12, color: 0x8f2f2f, label: '뜯긴 앞범퍼' },
+    { t: 'part', part: 'bumper', x: -10.7, z: 7.4, r: 0.12, color: 0x8f2f2f, label: '뜯긴 앞범퍼' },
     { t: 'part', part: 'bumper', x: 9.5, z: 14.5, r: -0.15, color: 0x2f6f8f, label: '뜯긴 뒷범퍼' },
     { t: 'part', part: 'hood', x: -6.6, z: 2.6, r: 0.06, color: 0xe8e3d8, label: '뜯긴 보닛' },
     // 배터리 팩 · 공구함 · 케이블 릴 · 안전 콘
     { t: 'battery', x: 4.9, z: 19.4, r: 0.18 },
     { t: 'battery', x: -3.5, z: 24.6, r: -0.2 },
     { t: 'battery', x: 8.5, z: 9.2, r: 0.1 },
-    { t: 'toolbox', x: -8.45, z: 8.7, r: 0.2 },
+    { t: 'toolbox', x: -10.5, z: 8.9, r: 0.2 },
     { t: 'toolbox', x: 8.55, z: 23.4, r: -0.25 },
     { t: 'reel', x: -2.7, z: 3.3, r: 0.3 },
     { t: 'reel', x: 2.8, z: 3.2, r: -0.2 },
@@ -1175,7 +1238,7 @@ const LAYOUT = {
     // 충전기 외장 추가 · 타이어·드럼·상자 더미
     { t: 'charger', x: 9.1, z: 6.4, r: -Math.PI / 2, color: 0xcfd6da },
     { t: 'charger', x: -9.1, z: 7.9, r: Math.PI / 2, color: 0xd7d2c8 },
-    { t: 'tires', x: -8.9, z: 14.2, r: 0, count: 2 },
+    { t: 'tires', x: -10.9, z: 12.0, r: 0, count: 2 },
     { t: 'tires', x: 9.0, z: 18.9, r: 0, count: 3 },
     { t: 'drum', x: -4.9, z: 21.9, r: 0, color: 0x6f7a4a },
     { t: 'drum', x: 4.9, z: 22.6, r: 0, color: 0x7a5f4a },
@@ -1256,7 +1319,7 @@ export function createBreakables(THREE, market, options = {}) {
 
   const WRECK_BUILDERS = {
     car: spec => buildWreck(THREE, { color: spec.color, fx, reduced, index: props.length }),
-    cybertruck: () => buildCybertruck(THREE, { fx, reduced }),
+    cybertruck: spec => buildCybertruck(THREE, { fx, reduced, scale: spec.scale ?? 1.5 }),
     cluster: () => buildCluster(THREE, { fx, reduced }),
     fab: () => buildFabLine(THREE, { fx, reduced }),
   };
@@ -1273,9 +1336,11 @@ export function createBreakables(THREE, market, options = {}) {
       group.add(ruler);
       // 바닥 그을음판·섀시 같은 숨은 판까지 상자 크기에 들어오지 않도록 차체 크기로 직접 잡는다.
       ruler.updateMatrixWorld(true);
+      // 확대한 차체는 모델 좌표가 작으므로 배율을 곱해 실제 크기 상자를 만든다.
+      const k = wreck.scale ?? 1;
       const box = new THREE.Box3(
-        new THREE.Vector3(-wreck.size.w / 2, 0, -wreck.size.d / 2),
-        new THREE.Vector3(wreck.size.w / 2, wreck.size.h, wreck.size.d / 2),
+        new THREE.Vector3(-wreck.size.w * k / 2, 0, -wreck.size.d * k / 2),
+        new THREE.Vector3(wreck.size.w * k / 2, wreck.size.h * k, wreck.size.d * k / 2),
       ).applyMatrix4(ruler.matrixWorld);
       const center = box.getCenter(new THREE.Vector3());
       const size = box.getSize(new THREE.Vector3());
@@ -1555,7 +1620,8 @@ export function createBreakables(THREE, market, options = {}) {
       },
       hit(point, normal, mesh, power = 1, tool = 'fist') {
         if (state.broken) return 'done';
-        state.hits += 1;
+        // 기를 모아 떼면 한 방에 여러 대가 꽂힌다 — 풀차지 앞에서는 얇은 물건이 그자리에서 부서진다.
+        state.hits += Math.max(1, Math.round(power / 1.2));
         state.jolt = 1;
         const threshold = Math.max(3, prop.threshold);
         const nextStage = state.hits >= threshold ? 3
@@ -1660,6 +1726,22 @@ export function createBreakables(THREE, market, options = {}) {
     props,
     colliders,
     stats,
+    // 필살기 폭발 연출 — 바닥 충격파 고리·파편·섬광·화면 흔들림을 한 번에.
+    blast(point, options = {}) {
+      fx.shockwave(point, options);
+      if (options.sparks) {
+        fx.sparks.burst(
+          new THREE.Vector3(point.x, point.y + 0.2, point.z),
+          new THREE.Vector3(0, 1, 0),
+          options.sparks,
+          options.color ?? [1, 0.8, 0.4],
+          2.1 + (options.power ?? 1) * 0.5,
+        );
+      }
+      fx.chips(point, options.chips ?? 12, options.chipColor);
+      fx.flash(point, options.flash ?? 1.3);
+      fx.shake(options.shake ?? 0.35);
+    },
     strike(prop, point, normal, mesh, power = 1, tool = 'fist') {
       return prop.hit(point, normal, mesh, power, tool);
     },

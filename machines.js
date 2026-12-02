@@ -6,7 +6,7 @@
 
 import {
   createStaged, canvasTexture, grunge, box, cylinder, quad, makeDentable,
-} from './staged.js?v=20261202f';
+} from './staged.js?v=20261202g';
 
 const rnd = (a, b) => a + Math.random() * (b - a);
 

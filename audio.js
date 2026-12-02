@@ -304,6 +304,52 @@ export const sfx = {
   whoosh() {
     noise({ dur: 0.2, gain: 0.055, from: 420, to: 2200, type: 'bandpass', q: 0.8 });
   },
+  /* ---------------------- 기 모으기 · 도구별 필살기 ---------------------- */
+  // 기를 모으기 시작할 때 — 도구마다 다른 상승음
+  chargeStart(tool) {
+    const base = tool === 'fist' ? 150 : tool === 'hammer' ? 96 : tool === 'blaster' ? 300 : 210;
+    tone({ freq: base, to: base * 3.1, type: 'sawtooth', dur: 0.9, gain: 0.055, lowpass: 1500, glide: 'exp' });
+    tone({ freq: base * 1.5, to: base * 3.6, type: 'sine', dur: 0.9, gain: 0.04 });
+    noise({ dur: 0.9, gain: 0.03, from: 260, to: 3200, type: 'bandpass', q: 1.4 });
+  },
+  // 100% 도달 — 반짝이는 확정음
+  chargeFull() {
+    [740, 1110, 1480, 1970].forEach((freq, i) => {
+      tone({ freq, type: 'triangle', dur: 0.22, gain: 0.075, delay: i * 0.055 });
+    });
+    noise({ dur: 0.35, gain: 0.05, from: 7200, to: 2400, type: 'highpass' });
+  },
+  // 원거리 필살기 발사
+  chargedShot(tool) {
+    if (tool === 'blaster') {
+      tone({ freq: 180, to: 1600, type: 'sawtooth', dur: 0.22, gain: 0.11 });
+      tone({ freq: 2400, to: 480, type: 'square', dur: 0.3, gain: 0.05, delay: 0.14 });
+      noise({ dur: 0.3, gain: 0.08, from: 4800, to: 900, type: 'bandpass', q: 1.2 });
+    } else {
+      noise({ dur: 0.36, gain: 0.07, from: 260, to: 2100, type: 'bandpass', q: 0.6 });
+      tone({ freq: 420, to: 180, type: 'sine', dur: 0.34, gain: 0.06 });
+    }
+  },
+  // 필살기 착탄 — 낮게 깔리는 굉음과 쇳소리·물소리
+  chargedImpact(tool) {
+    tone({ freq: 74, to: 28, type: 'sine', dur: 0.95, gain: 0.27 });
+    tone({ freq: 132, to: 46, type: 'sawtooth', dur: 0.6, gain: 0.12, lowpass: 520 });
+    noise({ dur: 0.9, gain: 0.17, from: 5200, to: 140, type: 'lowpass' });
+    noise({ dur: 0.55, gain: 0.09, from: 2400, to: 260, type: 'bandpass', q: 0.8, delay: 0.05 });
+    if (tool === 'hammer') {
+      tone({ freq: 1720, to: 640, type: 'triangle', dur: 0.55, gain: 0.07 });
+      tone({ freq: 2600, to: 1200, type: 'sine', dur: 0.4, gain: 0.045, delay: 0.02 });
+    } else if (tool === 'fist') {
+      tone({ freq: 300, to: 90, type: 'square', dur: 0.2, gain: 0.09 });
+      tone({ freq: 1200, to: 380, type: 'sawtooth', dur: 0.16, gain: 0.05, delay: 0.06 });
+    } else if (tool === 'blaster') {
+      tone({ freq: 2100, to: 300, type: 'square', dur: 0.32, gain: 0.06 });
+      noise({ dur: 0.7, gain: 0.08, from: 9000, to: 1800, type: 'highpass', delay: 0.04 });
+    } else {
+      noise({ dur: 0.75, gain: 0.13, from: 3400, to: 260, type: 'bandpass', q: 0.5, delay: 0.02 });
+      noise({ dur: 0.4, gain: 0.07, from: 6200, to: 2400, type: 'highpass', delay: 0.16 });
+    }
+  },
   /* ---------------------- 도구 4종 · 부위별 타격음 ---------------------- */
   // 주먹 — 짧고 둔탁한 퍽
   punch() {

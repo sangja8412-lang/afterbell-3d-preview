@@ -7,7 +7,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>장마감 대기실 · 부수는 방 3D</title>
-<link rel="stylesheet" href="./style.css?v=20261202f">
+<link rel="stylesheet" href="./style.css?v=20261202g">
 </head>
 <body>
 <main id="app" data-theme="IREN" data-space="break" data-mode="room">
@@ -52,6 +52,24 @@
   <span class="joy-dot down" aria-hidden="true"></span>
   <span class="joy-dot left" aria-hidden="true"></span>
   <div id="stick" class="stick"></div>
+</div>
+
+<!-- 오른쪽 아래 — 조이스틱과 짝을 이루는 전용 기 모으기 버튼. 꾹 누르면 테두리가 차오른다. -->
+<div id="charge-pad" class="charge-pad" hidden>
+  <button id="charge-btn" class="charge-btn" type="button" role="slider"
+    aria-label="기 모으기 — 꾹 눌러 모으고 떼면 필살기" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+    <svg class="charge-ring" viewBox="0 0 100 100" aria-hidden="true">
+      <circle class="charge-track" cx="50" cy="50" r="43"></circle>
+      <circle id="charge-arc" class="charge-arc" cx="50" cy="50" r="43"
+        stroke-dasharray="270.18" stroke-dashoffset="270.18"></circle>
+    </svg>
+    <span class="charge-glow" aria-hidden="true"></span>
+    <span id="charge-icon" class="charge-icon" aria-hidden="true">🔨</span>
+    <span id="charge-caption" class="charge-caption">꾹</span>
+  </button>
+  <span class="charge-spark a" aria-hidden="true"></span>
+  <span class="charge-spark b" aria-hidden="true"></span>
+  <span class="charge-spark c" aria-hidden="true"></span>
 </div>
 
 <div class="dock glass">
@@ -121,6 +139,6 @@
   const nativeError = console.error.bind(console);
   console.error = (...args) => { record('console.error', args.join(' ')); nativeError(...args); };
 </script>
-<script type="module" src="./app.js?v=20261202f"></script>
+<script type="module" src="./app.js?v=20261202g"></script>
 </body>
 </html>
