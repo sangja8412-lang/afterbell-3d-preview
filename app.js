@@ -1,4 +1,4 @@
-import { roomUpdate } from './api.js?v=20261202h';
+import { roomUpdate } from './api.js?v=20261203b';
 import {
   enterBreak,
   enterRest,
@@ -14,10 +14,10 @@ import {
   shakeOn,
   swingHammer,
   toggleHammer,
-} from './walk.js?v=20261202h';
-import { BREAK_THEMES } from './smash.js?v=20261202h';
-import { TOOLS } from './tools.js?v=20261202h';
-import { startChat } from './chat.js?v=20261202h';
+} from './walk.js?v=20261203b';
+import { BREAK_THEMES } from './smash.js?v=20261203b';
+import { TOOLS } from './tools.js?v=20261203b';
+import { startChat } from './chat.js?v=20261203b';
 
 const presence = document.querySelector('#presence');
 const status = document.querySelector('#status');
@@ -40,6 +40,7 @@ const shakeButton = document.querySelector('#shake-toggle');
 
 const statusTimer = { id: 0 };
 let reactionTimer;
+let hitTimer;
 let market = 'IREN';
 let lastCoffee;
 let chat;
@@ -136,13 +137,16 @@ function updateRoom(action) {
     try {
       const data = await roomUpdate({ room: current, visitor, action });
       if (current !== market) return;
-      presence.textContent = data.count === 1 ? '혼자 쉬는 중' : data.count + '명 함께';
+      // 동시접속(실시간 presence)이 붙어 있으면 그쪽이 인원을 보여 준다.
+      if (document.documentElement.dataset.livePresence !== '1') {
+        presence.textContent = data.count === 1 ? '혼자 쉬는 중' : data.count + '명 함께';
+      }
       if (action === 'coffee') showReaction(data.sent ? '☕ 옆자리에 커피를 건넸어요' : '☕ 아직 커피를 받을 사람이 없어요');
       if (!action && data.coffee > (lastCoffee ?? 0)) showReaction('☕ 누군가 커피를 건넸어요');
       lastCoffee = data.coffee;
     } catch {
       if (current !== market) return;
-      presence.textContent = '연결 다시 시도 중';
+      if (document.documentElement.dataset.livePresence !== '1') presence.textContent = '연결 다시 시도 중';
       if (action) showReaction('연결이 끊겼어요. 다시 눌러 주세요.');
     }
   });
@@ -244,6 +248,39 @@ document.addEventListener('afterbell:progress', event => {
   const stats = event.detail ?? {};
   refillButton.classList.toggle('complete', Boolean(stats.complete));
 });
+
+// 다른 사람에게 맞았을 때 — 화면이 붉게 번쩍이고, 맞은 도구와 한마디가 뜼다.
+document.addEventListener('afterbell:hit-taken', event => {
+  const detail = event.detail ?? {};
+  const label = { fist: '👊 주먹', hammer: '🔨 망치', blaster: '🔫 블라스터', balloon: '💧 물풍선' }[detail.tool] ?? '💥';
+  app.classList.remove('hit-taken');
+  void app.offsetWidth;
+  app.classList.add('hit-taken');
+  clearTimeout(hitTimer);
+  hitTimer = setTimeout(() => app.classList.remove('hit-taken'), 700);
+  showReaction((detail.emote || '으악!') + ' ' + label + '에 맞았어요 — ' + (detail.from || '누군가'));
+});
+
+/* ----------------------------- 접속자 목록 ----------------------------- */
+
+const roster = document.querySelector('#roster');
+function closeRoster() {
+  if (!roster || roster.hidden) return;
+  roster.hidden = true;
+  presence.setAttribute('aria-expanded', 'false');
+}
+if (roster) {
+  presence.addEventListener('click', () => {
+    const open = roster.hidden;
+    roster.hidden = !open;
+    presence.setAttribute('aria-expanded', String(open));
+  });
+  document.addEventListener('click', (event) => {
+    if (roster.hidden) return;
+    if (roster.contains(event.target) || presence.contains(event.target)) return;
+    closeRoster();
+  });
+}
 
 /* -------------------------------- 시작 -------------------------------- */
 

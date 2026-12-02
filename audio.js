@@ -386,6 +386,36 @@ export const sfx = {
     noise({ dur: 0.16, gain: 0.07, from: 5200, to: 1600, type: 'highpass', delay: 0.02 });
     tone({ freq: 720, to: 240, type: 'sine', dur: 0.2, gain: 0.05, delay: 0.01 });
   },
+  /* ------------------------- 난투 · 말풍선 ------------------------- */
+  // 다른 사람을 때렸을 때 — 도구별 짧은 명중음
+  hitConfirm(tool) {
+    if (tool === 'balloon') {
+      noise({ dur: 0.22, gain: 0.1, from: 2200, to: 300, type: 'bandpass', q: 0.7 });
+      tone({ freq: 620, to: 240, type: 'sine', dur: 0.16, gain: 0.05 });
+    } else if (tool === 'blaster') {
+      tone({ freq: 1600, to: 640, type: 'square', dur: 0.09, gain: 0.07 });
+      noise({ dur: 0.1, gain: 0.05, from: 5200, to: 1800, type: 'highpass' });
+    } else if (tool === 'hammer') {
+      tone({ freq: 168, to: 62, type: 'sine', dur: 0.16, gain: 0.17 });
+      noise({ dur: 0.12, gain: 0.08, from: 2400, to: 400, type: 'lowpass' });
+    } else {
+      tone({ freq: 132, to: 70, type: 'sine', dur: 0.1, gain: 0.15 });
+      noise({ dur: 0.08, gain: 0.06, from: 1600, to: 420, type: 'lowpass' });
+    }
+  },
+  // 내가 맞았을 때 — 꺾여 내리는 아픈 소리와 짧은 심장 두근
+  hurt(tool) {
+    tone({ freq: 340, to: 96, type: 'sawtooth', dur: 0.22, gain: 0.1, lowpass: 900 });
+    tone({ freq: 92, to: 58, type: 'sine', dur: 0.3, gain: 0.14, delay: 0.02 });
+    noise({ dur: 0.16, gain: 0.07, from: 1900, to: 260, type: 'lowpass', delay: 0.01 });
+    if (tool === 'balloon') noise({ dur: 0.28, gain: 0.06, from: 3200, to: 700, type: 'highpass', delay: 0.06 });
+    if (tool === 'blaster') tone({ freq: 2100, to: 700, type: 'square', dur: 0.12, gain: 0.04, delay: 0.03 });
+  },
+  // NPC가 말할 때 — 다정한 두 음
+  npcTalk() {
+    tone({ freq: 520, type: 'triangle', dur: 0.11, gain: 0.045 });
+    tone({ freq: 780, type: 'triangle', dur: 0.13, gain: 0.035, delay: 0.07 });
+  },
   // 최종 붕괴 — 낮게 깔리는 굉음
   collapse() {
     tone({ freq: 96, to: 38, type: 'sine', dur: 1.1, gain: 0.22 });

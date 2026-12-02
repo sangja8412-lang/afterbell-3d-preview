@@ -7,7 +7,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>장마감 대기실 · 부수는 방 3D</title>
-<link rel="stylesheet" href="./style.css?v=20261202h">
+<link rel="stylesheet" href="./style.css?v=20261203b">
 </head>
 <body>
 <main id="app" data-theme="IREN" data-space="break" data-mode="room">
@@ -17,6 +17,7 @@
   <div class="scene-loading" id="scene-loading">공간을 여는 중…</div>
 </section>
 <div class="vignette" aria-hidden="true"></div>
+<div id="bubbles" class="bubbles" aria-live="polite" aria-label="머리 위 말풍선"></div>
 
 <div class="hud">
   <header class="hud-top">
@@ -26,11 +27,13 @@
       <span id="place" class="place">부수는 방</span>
     </div>
     <div class="hud-top-right">
-      <span id="presence" class="glass presence" aria-live="polite">연결 중</span>
+      <button id="presence" class="glass presence" type="button" aria-expanded="false" aria-controls="roster" aria-label="같은 방 접속자 보기">연결 중</button>
       <button id="share" class="glass icon-btn" type="button" aria-label="공간 링크 복사" title="공간 링크 복사"><span aria-hidden="true">↗</span></button>
       <button id="shake-toggle" class="glass icon-btn shake-btn" type="button" aria-pressed="true" aria-label="화면 흔들림 켜기/끄기" title="화면 흔들림"><span aria-hidden="true">📳</span></button>
     </div>
   </header>
+
+  <ul id="roster" class="glass roster" aria-label="같은 방 접속자" hidden></ul>
 
   <nav class="glass tabs" aria-label="부수는 방 테마">
     <button type="button" data-room="IREN" aria-current="true">아이렌 <small>서버실</small></button>
@@ -98,6 +101,11 @@
   </div>
 </div>
 
+<!-- 장투 NPC — 가까이 가면 나타나는 말 걸기 버튼 -->
+<button id="npc-talk" class="glass npc-talk" type="button" hidden>
+  <span aria-hidden="true">👔</span> 여의도 존버맨에게 말 걸기
+</button>
+
 <div id="chat" class="chat">
   <section id="chat-panel" class="chat-panel" aria-label="종목방 채팅" hidden>
     <header class="chat-head">
@@ -139,6 +147,6 @@
   const nativeError = console.error.bind(console);
   console.error = (...args) => { record('console.error', args.join(' ')); nativeError(...args); };
 </script>
-<script type="module" src="./app.js?v=20261202h"></script>
+<script type="module" src="./app.js?v=20261203b"></script>
 </body>
 </html>

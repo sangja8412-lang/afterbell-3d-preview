@@ -1,14 +1,16 @@
 // 장마감 대기실 — 두 공간(부수는 방 · 쉬는 공간) 3D 엔진.
 // 화면 스와이프로 시점 회전, 조이스틱·바닥 탭으로 걷기, 망치 모드에서는 손 닿는 물건을 연달아 부순다.
 
-import * as THREE from './vendor/three.module.js?v=20261202h';
-import { createCapybara } from './character.js?v=20261202h';
-import { makeBreakRoom } from './breakroom.js?v=20261202h';
-import { makeRestRoom } from './restroom.js?v=20261202h';
-import { BREAK_THEMES } from './smash.js?v=20261202h';
-import { sfx } from './audio.js?v=20261202h';
-import { TOOLS } from './tools.js?v=20261202h';
-import { createProjectiles } from './tools.js?v=20261202h';
+import * as THREE from './vendor/three.module.js?v=20261203b';
+import { createCapybara } from './character.js?v=20261203b';
+import { makeBreakRoom } from './breakroom.js?v=20261203b';
+import { makeRestRoom } from './restroom.js?v=20261203b';
+import { BREAK_THEMES } from './smash.js?v=20261203b';
+import { sfx } from './audio.js?v=20261203b';
+import { TOOLS } from './tools.js?v=20261203b';
+import { createProjectiles } from './tools.js?v=20261203b';
+import { createWalkNpc } from './npc.js?v=20261203b';
+import { startLive } from './live.js?v=20261203b';
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const damp = (current, target, rate, dt) => current + (target - current) * (1 - Math.exp(-rate * dt));
@@ -176,6 +178,9 @@ const combat = {
 };
 // 멀리서 탭한 부위로 걸어가면, 닿는 순간 그 부위를 먼저 때린다.
 let queuedAim = null;
+// 다른 사람을 탭하면 그 앞까지 걸어가 닿는 순간 때린다(난투).
+let queuedAvatar = null;
+const npcTalk = document.querySelector('#npc-talk');
 const REACH = 1.55;
 let shakeEnabled = !reducedMotion;
 // 오함마 강타 때 뛰어오르는 높이 — 착지와 동시에 내리찍는다.
@@ -200,6 +205,54 @@ const actions = {
   charge: { pose: 'charge', duration: 1650 },
 };
 
+/* --------------------- 동시접속 · 난투 · 장투 NPC --------------------- */
+
+// 맞으면 잠깐 밀려나고 경직된다. 조작이 영구히 먹통이 되지 않도록 0.3~0.6초만.
+const impact = { stun: 0, x: 0, z: 0 };
+const NPC_SPOT = { x: -2.9, z: 23.4 };
+
+const npc = renderer ? createWalkNpc(THREE, {
+  market,
+  onSay: (text, ms) => {
+    sfx.npcTalk?.();
+    live?.bubbles.show('npc', {
+      name: npc.name,
+      text,
+      getPos: () => npc.bubblePos(),
+      seconds: ms ?? 5200,
+      tone: 'npc',
+    });
+  },
+}) : null;
+
+let live = null;
+if (renderer && npc) {
+  scene.add(npc.root);
+  npc.place(NPC_SPOT.x, NPC_SPOT.z, Math.PI);
+  live = startLive({
+    THREE,
+    scene,
+    camera,
+    player,
+    getMarket: () => market,
+    getSpace: () => space,
+    getYaw: () => charYaw,
+    getTool: () => combat.tool,
+    isToolOn: () => combat.on,
+    getSpeed: () => speed,
+    onHit: applyRemoteHit,
+  });
+  document.querySelector('#npc-talk')?.addEventListener('click', () => {
+    if (space !== 'break') return;
+    const near = Math.hypot(player.x - npc.position().x, player.z - npc.position().z);
+    if (near > 5.5) {
+      document.dispatchEvent(new CustomEvent('afterbell:toast', { detail: { message: '👔 여의도 존버맨에게 더 가까이 가 보세요.' } }));
+      return;
+    }
+    npc.interact();
+  });
+}
+
 /* ------------------------------ 충돌 처리 ------------------------------ */
 
 function colliders() {
@@ -215,6 +268,7 @@ function blocked(x, z, radius = 0.34) {
   for (const c of colliders()) {
     if (x > c.minX - radius && x < c.maxX + radius && z > c.minZ - radius && z < c.maxZ + radius) return true;
   }
+  if (space === 'break' && npc && npc.root.visible && npc.blocks(x, z, radius)) return true;
   return false;
 }
 
@@ -403,6 +457,17 @@ function enterSpace(next, announce = true) {
   if (space !== 'break' && combat.on) setToolMode(false);
 
   placeLabel.textContent = space === 'rest' ? '쉬는 공간' : '부수는 방';
+  // 장투 NPC는 부수는 방에만 서 있다.
+  if (npc) {
+    const showNpc = space === 'break';
+    npc.root.visible = showNpc;
+    if (showNpc) {
+      npc.setMarket(market);
+      npc.place(NPC_SPOT.x, NPC_SPOT.z, Math.PI);
+    } else if (npcTalk) {
+      npcTalk.hidden = true;
+    }
+  }
   hint.textContent = space === 'rest'
     ? '화면을 끌어 시점 회전 · 조이스틱이나 바닥을 눌러 이동 · 커피를 마시며 노을을 봐요'
     : '화면을 끌어 시점 회전 · 조이스틱으로 걷기 · 도구를 골라 물건과 폐차를 부숴요';
@@ -471,25 +536,60 @@ function approachPoint(prop) {
 function tapWorld(event) {
   if (!room) return;
   const raycaster = raycasterFrom(event);
-  if (room.breakables) {
-    const hit = room.breakables.pick(raycaster);
-    if (hit) {
-      const spec = toolSpec();
-      const reach = spec.reach === Infinity ? 99 : spec.reach + 0.6;
-      if (combat.on && hit.prop.distanceTo(player.x, player.z) < reach) {
-        beginAttack({ prop: hit.prop, point: hit.point, normal: hit.normal, mesh: hit.mesh });
-      } else {
-        const spot = approachPoint(hit.prop);
-        target.x = spot.x;
-        target.z = spot.z;
-        if (combat.on && spec.kind === 'melee') {
-          // 걸어가서 닿는 순간, 탭한 바로 그 부위를 먼저 때린다.
-          queuedAim = { prop: hit.prop, point: hit.point, normal: hit.normal, mesh: hit.mesh };
-          faceTo(hit.prop.center.x, hit.prop.center.z);
-        }
-      }
+  const propHit = room.breakables?.pick(raycaster) ?? null;
+  const avatarHit = live?.pick(raycaster) ?? null;
+  const npcHit = space === 'break' && npc && npc.root.visible ? rayHitsNpc(raycaster) : null;
+  const ranked = [];
+  if (propHit) ranked.push({ kind: 'prop', distance: camera.position.distanceTo(propHit.point), hit: propHit });
+  if (avatarHit) ranked.push({ kind: 'avatar', distance: avatarHit.distance, hit: avatarHit });
+  if (npcHit) ranked.push({ kind: 'npc', distance: npcHit.distance, hit: npcHit });
+  ranked.sort((a, b) => a.distance - b.distance);
+  const first = ranked[0];
+
+  // 장투 NPC — 콕 찍으면 말풍선으로 장투를 권한다.
+  if (first?.kind === 'npc') {
+    npc.interact();
+    return;
+  }
+  // 다른 사람 — 때리러 걸어가거나, 원거리 도구면 바로 쏜다.
+  if (first?.kind === 'avatar') {
+    const avatar = first.hit;
+    const spec = toolSpec();
+    const point = new THREE.Vector3(avatar.x, 1.0, avatar.z);
+    if (combat.on && spec.kind === 'ranged') {
+      fireRanged({ point, avatarId: avatar.id });
       return;
     }
+    const dx = player.x - avatar.x;
+    const dz = player.z - avatar.z;
+    const length = Math.hypot(dx, dz) || 1;
+    target.x = clamp(avatar.x + (dx / length) * 1.05, room.bounds.minX + 0.4, room.bounds.maxX - 0.4);
+    target.z = clamp(avatar.z + (dz / length) * 1.05, room.bounds.minZ + 0.4, room.bounds.maxZ - 0.4);
+    queuedAim = null;
+    queuedAvatar = combat.on ? { id: avatar.id, point } : null;
+    faceTo(avatar.x, avatar.z);
+    if (!combat.on) {
+      document.dispatchEvent(new CustomEvent('afterbell:toast', { detail: { message: '👊 ' + avatar.name + ' 님에게 인사하러 갑니다. 도구를 들면 때릴 수 있어요!' } }));
+    }
+    return;
+  }
+  if (first?.kind === 'prop') {
+    const hit = first.hit;
+    const spec = toolSpec();
+    const reach = spec.reach === Infinity ? 99 : spec.reach + 0.6;
+    if (combat.on && hit.prop.distanceTo(player.x, player.z) < reach) {
+      beginAttack({ prop: hit.prop, point: hit.point, normal: hit.normal, mesh: hit.mesh });
+    } else {
+      const spot = approachPoint(hit.prop);
+      target.x = spot.x;
+      target.z = spot.z;
+      if (combat.on && spec.kind === 'melee') {
+        // 걸어가서 닿는 순간, 탭한 바로 그 부위를 먼저 때린다.
+        queuedAim = { prop: hit.prop, point: hit.point, normal: hit.normal, mesh: hit.mesh };
+        faceTo(hit.prop.center.x, hit.prop.center.z);
+      }
+    }
+    return;
   }
   const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
   const point = raycaster.ray.intersectPlane(plane, new THREE.Vector3());
@@ -762,7 +862,57 @@ function pickTargetAt(event) {
   if (!room?.breakables) return null;
   const raycaster = raycasterFrom(event);
   const hit = room.breakables.pick(raycaster);
+  const avatarHit = live?.pick(raycaster) ?? null;
+  const propDistance = hit ? camera.position.distanceTo(hit.point) : Infinity;
+  if (avatarHit && avatarHit.distance < propDistance) {
+    return { point: new THREE.Vector3(avatarHit.x, 1.0, avatarHit.z), avatarId: avatarHit.id };
+  }
   return hit ? { prop: hit.prop, point: hit.point, normal: hit.normal, mesh: hit.mesh } : null;
+}
+
+function rayHitsNpc(raycaster) {
+  if (!npc) return null;
+  const hits = raycaster.intersectObject(npc.root, true);
+  if (!hits.length) return null;
+  return { distance: hits[0].distance, point: hits[0].point.clone() };
+}
+
+/* --------------------------- 난투: 서로 때리기 --------------------------- */
+
+/** point 둘레의 다른 사람과 NPC를 때린다. */
+function hitPlayersAround(point, radius, power, tool) {
+  if (!point) return 0;
+  let count = live?.hitAround(point, radius, { tool, power }) ?? 0;
+  if (space === 'break' && npc && npc.root.visible) {
+    const pos = npc.position();
+    if (Math.hypot(pos.x - point.x, pos.z - point.z) < radius + 0.35 && npc.hit()) count += 1;
+  }
+  return count;
+}
+
+/** 다른 사람에게 맞았을 때 — 밀려나고 잠깐 경직된다. */
+function applyRemoteHit(payload = {}) {
+  const tool = payload.tool || 'hammer';
+  const power = clamp(Number(payload.power) || 1, 0.25, 2.4);
+  impact.stun = Math.max(impact.stun, clamp(0.3 + power * 0.13, 0.3, 0.6));
+  impact.x = (Number(payload.dx) || 0) * (2.2 + power * 2.4);
+  impact.z = (Number(payload.dz) || 0) * (2.2 + power * 2.4);
+  target.x = player.x;
+  target.z = player.z;
+  // 기를 모으던 중이면 풀린다 — 맞고도 계속 모으고 있으면 억울하니까.
+  if (combat.charging) cancelCharge();
+  shake = Math.max(shake, 0.36 + power * 0.16);
+  if (shakeEnabled) { try { navigator.vibrate?.([18, 26, 16]); } catch { /* noop */ } }
+  document.dispatchEvent(new CustomEvent('afterbell:hit-taken', {
+    detail: { tool, power, from: payload.from || '누군가', emote: payload.emote || '으악!' },
+  }));
+  live?.bubbles.show('me:hurt', {
+    name: '',
+    text: payload.emote || '으악!',
+    getPos: () => ({ x: player.x, y: 2.22, z: player.z }),
+    seconds: 2400,
+    tone: 'hurt',
+  });
 }
 
 function targetAtPoint(point) {
@@ -804,6 +954,7 @@ function beginAttack(target = null, options = {}) {
     sfx.whoosh?.();
   }
   if (target?.prop && speed < 0.4) faceTo(target.prop.center.x, target.prop.center.z);
+  else if (!target?.prop && target?.point && speed < 0.4) faceTo(target.point.x, target.point.z);
   return true;
 }
 
@@ -933,7 +1084,8 @@ function chargedAttack(tool, ratio, aimOverride = null) {
   if (aim) {
     combat.pending = { ...aim, charged: true, chargedPower: power, charge: 1 };
     combat.lastAim = aim;
-    if (speed < 0.4) faceTo(aim.prop.center.x, aim.prop.center.z);
+    if (aim.prop && speed < 0.4) faceTo(aim.prop.center.x, aim.prop.center.z);
+    else if (!aim.prop && speed < 0.4) faceTo(aim.point.x, aim.point.z);
   } else {
     combat.pending = { point: swingPoint(1.35), charged: true, chargedPower: power, charge: 1 };
   }
@@ -980,6 +1132,8 @@ function sweepArea(tool, point, radius, power, skipProp = null) {
 function chargedBlast(tool, point, power, target = null) {
   const c = TOOLS[tool].charged;
   const ratio = clamp(power / c.damage, 0.2, 1);
+  // 필살기는 다른 사람도 크게 휘쓸어 난다.
+  hitPlayersAround(point, 2.1 + ratio * 1.5, power * 0.9, tool);
   const ground = new THREE.Vector3(point.x, 0.06, point.z);
   room?.breakables?.blast(ground, {
     power: 1.8 + ratio * 3.0,
@@ -1037,7 +1191,10 @@ function fireRanged(target) {
     projectiles.fireCapsule({
       from,
       to: aim.point.clone(),
-      onHit: () => strikeTarget(targetAtPoint(captured.point) ?? captured, power, 'blaster'),
+      onHit: () => {
+        hitPlayersAround(captured.point, 1.9, power, 'blaster');
+        strikeTarget(targetAtPoint(captured.point) ?? captured, power, 'blaster');
+      },
     });
   } else {
     sfx.throwBalloon?.();
@@ -1047,7 +1204,8 @@ function fireRanged(target) {
       from,
       to: aim.point.clone(),
       onHit: point => {
-        projectiles.splash(point, captured.normal.clone(), 1);
+        projectiles.splash(point, captured.normal?.clone() ?? new THREE.Vector3(0, 1, 0), 1);
+        hitPlayersAround(point, 2.0, power, 'balloon');
         strikeTarget(targetAtPoint(point) ?? captured, power, 'balloon');
       },
     });
@@ -1099,9 +1257,16 @@ function applyImpact() {
     return;
   }
   const power = spec.damage * (pending?.charge ?? 1);
+  const point = pending?.point ?? swingPoint(1.25);
+  // 주먹·망치도 사람에게 맞는다(난투).
+  hitPlayersAround(point, 1.45, power, combat.tool);
   if (pending?.prop && !pending.prop.broken()) {
     // 한 번 휘두르면 한 물건만 맞는다 — 여러 개가 한꺼번에 부서지지 않게.
     strikeTarget(pending, power, combat.tool);
+    combat.pending = null;
+    return;
+  }
+  if (pending?.avatarId) {
     combat.pending = null;
     return;
   }
@@ -1165,6 +1330,16 @@ function updateAttack(dt) {
       queuedAim = null;
       return;
     }
+  }
+  // 탭한 상대 앞에 닿으면 그 사람을 때린다.
+  if (queuedAvatar) {
+    const distance = Math.hypot(queuedAvatar.point.x - player.x, queuedAvatar.point.z - player.z);
+    if (distance <= spec.reach + 0.5) {
+      beginAttack({ point: queuedAvatar.point.clone(), avatarId: queuedAvatar.id });
+      queuedAvatar = null;
+      return;
+    }
+    if (distance > 9) queuedAvatar = null;
   }
   const near = room.breakables.nearest(player.x, player.z, spec.reach);
   if (near) beginAttack(resolveTarget(near.prop, player.x, player.z));
@@ -1391,8 +1566,25 @@ function simulate(dt) {
   if (!clockFrozen) clock += dt;
   if (doorLock > 0) doorLock = Math.max(0, doorLock - dt);
 
-  const stickHeld = joystick.mag > 0.12;
-  if (stickHeld) {
+  // 맞고 나서 잠깐 밀려나는 힘 — 벽·물건에 막히면 그 자리에 멈춘다.
+  if (impact.stun > 0) impact.stun = Math.max(0, impact.stun - dt);
+  if (impact.x || impact.z) {
+    moveStep(impact.x * dt, impact.z * dt);
+    const decay = Math.exp(-6.4 * dt);
+    impact.x *= decay;
+    impact.z *= decay;
+    if (Math.abs(impact.x) < 0.06) impact.x = 0;
+    if (Math.abs(impact.z) < 0.06) impact.z = 0;
+  }
+
+  const stunned = impact.stun > 0;
+  const stickHeld = joystick.mag > 0.12 && !stunned;
+  if (stunned) {
+    // 경직 중에는 조이스틱 입력을 받지 않는다(0.3~0.6초 뒤 바로 풀린다).
+    target.x = player.x;
+    target.z = player.z;
+    speed = damp(speed, 0, 14, dt);
+  } else if (stickHeld) {
     stickStep(dt);
   } else {
     const dx = target.x - player.x;
@@ -1438,6 +1630,18 @@ function simulate(dt) {
     player.z = clamp(player.z, room.bounds.minZ + 0.3, room.bounds.maxZ - 0.3);
     room.update(dt);
     if (room.breakables) shake = Math.max(shake, room.breakables.shake() * 0.5);
+  }
+
+  // 다른 사람·난투·말풍선·장투 NPC
+  live?.update(dt);
+  if (npc && npc.root.visible) {
+    const info = npc.update(dt, { playerX: player.x, playerZ: player.z });
+    if (npcTalk) {
+      const show = info.distance < 5.2;
+      if (npcTalk.hidden === show) npcTalk.hidden = !show;
+    }
+  } else if (npcTalk && !npcTalk.hidden) {
+    npcTalk.hidden = true;
   }
 
   // 캐릭터 자세 — 커피를 마시는 동안에는 얼굴이 보이도록 카메라가 정면 대각선으로 돈다.
@@ -1546,7 +1750,7 @@ window.__afterbellDebug = {
   hammerOn: () => combat.on,
   setHammer,
   setTool,
-  v: '20261202h',
+  v: '20261203b',
   getTool: () => combat.tool,
   setToolMode,
   setPlayer: (x, z) => {
@@ -1749,4 +1953,30 @@ window.__afterbellDebug = {
   setActionTime: seconds => {
     if (activeAction) activeAction.started = clock * 1000 - seconds * 1000;
   },
+  /* --- 동시접속 · 난투 · NPC 검증용 --- */
+  live: () => live,
+  npc: () => npc,
+  npcInteract: () => npc?.interact(),
+  npcHit: () => npc?.hit(),
+  npcSpot: () => (npc ? { ...npc.position(), visible: npc.root.visible } : null),
+  npcLines: () => (npc ? npc.lines() : []),
+  npcHitLines: () => (npc ? npc.hitLines() : []),
+  liveState: () => ({
+    count: live?.count?.() ?? 0,
+    connected: live?.connected?.() ?? false,
+    me: live?.myName?.() ?? '',
+    id: live?.myId?.() ?? '',
+    avatars: live?.avatars?.() ?? [],
+    peers: (live?.peersHere?.() ?? []).map(peer => ({ name: peer.name, x: peer.x, z: peer.z, space: peer.space, tool: peer.tool })),
+  }),
+  takeHit: payload => applyRemoteHit(payload),
+  impactState: () => ({ stun: Number(impact.stun.toFixed(2)), x: Number(impact.x.toFixed(2)), z: Number(impact.z.toFixed(2)) }),
+  hitPlayers: (radius = 1.6, power = 1, tool = 'hammer') => hitPlayersAround(swingPoint(1.25), radius, power, tool),
+  bubbleShow: (key, name, text) => live?.bubbles.show(key, {
+    name,
+    text,
+    getPos: () => ({ x: player.x, y: 1.95, z: player.z }),
+    seconds: 5600,
+  }),
+  bubbleCount: () => document.querySelectorAll('#bubbles .speech.alive').length,
 };

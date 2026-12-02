@@ -1019,3 +1019,108 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
   .chat { right: calc(50% - 292px); }
   .scene-tip { right: auto; }
 }
+
+/* ---------------------- 머리 위 말풍선 (실시간 대화) ---------------------- */
+/* 3D 캐릭터 머리 위에 2D로 투영해 띄운다. 화면 밖·멀리 있어도 테두리 안으로
+   끌어와 읽을 수 있게 하고, 거리에 따라 글자 크기를 살짝 줄인다. */
+.bubbles {
+  position: fixed; inset: 0; z-index: 12;
+  pointer-events: none; overflow: hidden;
+}
+.speech {
+  position: absolute; left: 0; top: 0;
+  max-width: min(232px, 62vw);
+  display: flex; flex-direction: column; gap: 1px;
+  padding: 7px 11px 8px; border-radius: 14px;
+  background: rgba(7, 17, 23, .88);
+  border: 1px solid rgba(255, 255, 255, .2);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, .55), 0 0 0 1px rgba(0, 0, 0, .25);
+  transform-origin: 50% 100%;
+  opacity: 0; transition: opacity .18s ease;
+  will-change: transform, opacity;
+  -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
+}
+.speech.alive { opacity: 1; }
+.speech .speech-who {
+  font-size: 9.5px; font-weight: 800; letter-spacing: -.01em;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%;
+}
+.speech .speech-text {
+  font-size: 12.5px; font-weight: 600; line-height: 1.34; letter-spacing: -.02em;
+  color: #f4fbfd; word-break: keep-all; overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, .6);
+}
+.speech .speech-tail {
+  position: absolute; left: 50%; bottom: -6px; width: 12px; height: 12px;
+  margin-left: -6px; background: rgba(7, 17, 23, .88);
+  border-right: 1px solid rgba(255, 255, 255, .2);
+  border-bottom: 1px solid rgba(255, 255, 255, .2);
+  transform: rotate(45deg) skew(6deg, 6deg); border-radius: 0 0 3px 0;
+}
+.speech.edge .speech-tail { display: none; }
+.speech[data-tone=npc] { border-color: rgba(247, 210, 122, .8); box-shadow: 0 10px 26px rgba(0, 0, 0, .6), 0 0 18px rgba(247, 210, 122, .22); }
+.speech[data-tone=npc] .speech-who { color: #ffd884 !important; }
+.speech[data-tone=npc] .speech-text { color: #fff3d3; }
+.speech[data-tone=attack] { border-color: rgba(255, 190, 90, .85); }
+.speech[data-tone=attack] .speech-text { color: #ffe1a6; font-weight: 800; }
+.speech[data-tone=damage] { padding: 4px 9px 5px; border-radius: 999px; border-color: rgba(255, 120, 100, .8); background: rgba(52, 12, 10, .86); }
+.speech[data-tone=damage] .speech-text { font-size: 13px; font-weight: 850; color: #ffb3a6; }
+.speech[data-tone=hurt] { border-color: rgba(255, 96, 80, .9); background: rgba(58, 12, 12, .9); }
+.speech[data-tone=hurt] .speech-text { color: #ffbfb4; font-weight: 850; font-size: 14px; }
+.speech[data-tone=join] { border-style: dashed; opacity: .95; }
+
+/* ------------------------------ 접속자 목록 ------------------------------ */
+.presence { cursor: pointer; }
+.presence.multi { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent-soft), 0 8px 20px rgba(0, 0, 0, .35); }
+.presence.multi::before { background: var(--accent); box-shadow: 0 0 8px var(--accent); }
+.roster {
+  position: absolute; z-index: 18;
+  top: calc(env(safe-area-inset-top, 0px) + 52px); right: 10px;
+  width: min(288px, calc(100vw - 20px));
+  margin: 0; padding: 8px 6px 7px; list-style: none;
+  border-radius: 16px; display: flex; flex-direction: column; gap: 2px;
+  background: rgba(8, 18, 24, .86);
+  animation: roster-in .16s ease-out;
+}
+@keyframes roster-in { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+.roster li {
+  display: flex; align-items: center; gap: 6px;
+  padding: 4px 7px; border-radius: 9px; font-size: 11px; min-width: 0;
+}
+.roster b { font-weight: 750; letter-spacing: -.02em; color: #eef8f8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.roster em { margin-left: auto; font-style: normal; font-size: 9.5px; color: #a9bfc4; white-space: nowrap; }
+.roster-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--c, #9fe3c9); box-shadow: 0 0 8px var(--c, #9fe3c9); flex-shrink: 0; }
+.roster-me { background: rgba(255, 255, 255, .06); }
+.roster-peer.stale { opacity: .55; }
+.roster-note {
+  display: block; padding: 5px 8px 1px; font-size: 9.5px; line-height: 1.35;
+  color: #9db3b8; letter-spacing: -.01em;
+}
+
+/* --------------------------- 장투 NPC 말 걸기 --------------------------- */
+.npc-talk {
+  position: absolute; z-index: 15; left: 50%; transform: translateX(-50%);
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 214px + var(--chat-kb, 0px));
+  display: inline-flex; align-items: center; gap: 6px;
+  height: 34px; padding: 0 14px; border-radius: 999px;
+  font-size: 11.5px; font-weight: 750; letter-spacing: -.02em; color: #fff0cf;
+  border: 1px solid rgba(247, 210, 122, .55);
+  background: rgba(24, 22, 12, .8);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, .45);
+  animation: npc-in .2s ease-out;
+}
+@keyframes npc-in { from { opacity: 0; transform: translate(-50%, 6px); } to { opacity: 1; transform: translate(-50%, 0); } }
+.npc-talk:active { transform: translateX(-50%) scale(.96); }
+#app[data-mode=hammer] .npc-talk { bottom: calc(env(safe-area-inset-bottom, 0px) + 262px + var(--chat-kb, 0px)); }
+
+/* ------------------------------ 맞았을 때 ------------------------------ */
+#app.hit-taken .vignette::after {
+  content: ''; position: absolute; inset: 0;
+  background: radial-gradient(closest-side, rgba(255, 70, 55, 0) 42%, rgba(255, 58, 44, .55) 100%);
+  animation: hit-flash .62s ease-out forwards;
+}
+@keyframes hit-flash { 0% { opacity: 1; } 100% { opacity: 0; } }
+
+/* 채팅 창이 열려 있으면 말 걸기 버튼은 비켜 준다 */
+#app[data-chat=open] .npc-talk { display: none; }

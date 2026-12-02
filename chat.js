@@ -86,6 +86,11 @@ function identity() {
   return next;
 }
 
+/** 이 탭의 개인 식별자 — 동시접속·난투에서도 같은 사람으로 보인다. */
+export function chatIdentity() {
+  return identity();
+}
+
 function saveName(name) {
   try {
     const saved = JSON.parse(sessionStorage.getItem(ID_KEY) || 'null') || identity();
@@ -143,6 +148,7 @@ export function startChat({ room = 'IREN' } = {}) {
     dbMod: null,
     lastSent: 0,
     lastPrune: 0,
+    bubbled: new Set(),
   };
 
   /* --- 화면 --- */
@@ -262,6 +268,16 @@ export function startChat({ room = 'IREN' } = {}) {
       state.messages = messages;
       if (newest) state.lastKey = newest.key;
       render(Boolean(appended && newest.s === me.id));
+      // 머리 위 말풍선·난투가 같은 대화를 함께 본다 — 방금 오간 줄만(처음 접속한 순간에도).
+      for (const message of messages) {
+        if (!message.t || Date.now() - message.t > 8000) continue;
+        if (state.bubbled.has(message.key)) continue;
+        state.bubbled.add(message.key);
+        document.dispatchEvent(new CustomEvent('afterbell:chat', {
+          detail: { key: message.key, n: message.n, m: message.m, t: message.t, s: message.s },
+        }));
+      }
+      if (state.bubbled.size > 120) state.bubbled.clear();
       if (appended && known !== '' && newest.s !== me.id) {
         if (!state.open) {
           state.unread += 1;
@@ -399,6 +415,7 @@ export function startChat({ room = 'IREN' } = {}) {
     paintHead();
     nameForm.hidden = true;
     say('이제 "' + next + '" 닉네임으로 보여요.');
+    document.dispatchEvent(new CustomEvent('afterbell:nick', { detail: { name: next } }));
   });
 
   // 키보드가 올라오면 채팅 창도 함께 올린다(iOS).
