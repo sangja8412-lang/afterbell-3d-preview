@@ -8,7 +8,7 @@
 //   · 다시 채우기(reset)로 모든 부위·파편·흔적을 원래대로 돌린다.
 // 부서진 상태는 이 화면의 3D 지오메트리에만 남는다.
 
-import { sfx } from './audio.js?v=20261203b';
+import { sfx } from './audio.js?v=20261203c';
 
 export const STAGES = ['정상', '외관 손상', '기능 이상', '부품 탈락', '최종 붕괴'];
 

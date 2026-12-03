@@ -6,7 +6,7 @@
  *  "때려도 난 장투한다!"라고 받아친다. (이름은 '여의도 존버맨')
  * ------------------------------------------------------------------ */
 
-import { createCapybara } from './character.js?v=20261203b';
+import { createCapybara } from './character.js?v=20261203c';
 
 const LINES = {
   IREN: [
@@ -202,6 +202,8 @@ export function createWalkNpc(THREE, { market = 'IREN', onSay } = {}) {
     hopDuration: 0.62,
     spin: 0,
     said: 0,
+    hits: 0,
+    lastHitSay: -9999,
   };
 
   const say = (text, ms = 5200) => {
@@ -225,10 +227,15 @@ export function createWalkNpc(THREE, { market = 'IREN', onSay } = {}) {
   }
 
   function hit() {
-    if (state.clock - state.lastSay < 0.35) return false;
-    say(HIT_LINES[Math.floor(Math.random() * HIT_LINES.length)], 2600);
+    // 맞으면 언제든 폴짝 튀고 한 바퀴 돈다 — 근처에서 막 인사했더라도 반응은 보여 준다.
+    state.hits += 1;
     state.hop = 0;
     state.spin = 0.5;
+    // 받아치는 대사는 연타로 겹치지 않게 0.28초에 한 번만.
+    if (state.clock - state.lastHitSay >= 0.28) {
+      state.lastHitSay = state.clock;
+      say(HIT_LINES[Math.floor(Math.random() * HIT_LINES.length)], 2600);
+    }
     return true;
   }
 

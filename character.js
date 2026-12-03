@@ -389,6 +389,59 @@ export function createCapybara(THREE) {
   cup.visible = false;
   torso.add(cup);
 
+  /* ------------------------- 냉풍 선풍기 (열 식히기) ------------------------- */
+  // 손에 드는 대형 냉풍 선풍기 — 날개가 빠르게 돌고 앞으로 냉기가 뿜어져 나온다.
+  const chillFan = new THREE.Group();
+  const fanShell = new THREE.MeshStandardMaterial({ color: 0xe6f4ff, roughness: 0.28, metalness: 0.5, envMapIntensity: 1.5 });
+  const fanTrim = new THREE.MeshStandardMaterial({ color: 0x2fa4d8, roughness: 0.36, metalness: 0.68 });
+  const fanGripMat = new THREE.MeshStandardMaterial({ color: 0x23343f, roughness: 0.72, metalness: 0.22 });
+  const fanBladeMat = new THREE.MeshStandardMaterial({ color: 0xa9e6ff, roughness: 0.2, metalness: 0.35, transparent: true, opacity: 0.94 });
+  const fanHandle = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.036, 0.3, 10), fanGripMat);
+  fanHandle.position.y = -0.14;
+  const fanGripBand = new THREE.Mesh(new THREE.TorusGeometry(0.038, 0.008, 6, 14), fanTrim);
+  fanGripBand.rotation.x = Math.PI / 2;
+  fanGripBand.position.y = -0.21;
+  const fanNeck = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.042, 0.08, 10), fanTrim);
+  fanNeck.position.y = 0.03;
+  const fanRim = new THREE.Mesh(new THREE.TorusGeometry(0.215, 0.024, 8, 26), fanTrim);
+  fanRim.position.y = 0.15;
+  const fanCage = new THREE.Mesh(new THREE.TorusGeometry(0.145, 0.007, 6, 22), fanShell);
+  fanCage.position.set(0, 0.15, 0.035);
+  const fanMotor = new THREE.Mesh(new THREE.CylinderGeometry(0.078, 0.098, 0.08, 14), fanShell);
+  fanMotor.rotation.x = Math.PI / 2;
+  fanMotor.position.set(0, 0.15, -0.06);
+  const fanHub = new THREE.Mesh(new THREE.SphereGeometry(0.044, 10, 8), fanTrim);
+  fanHub.position.set(0, 0.15, 0.035);
+  const fanRotor = new THREE.Group();
+  fanRotor.position.set(0, 0.15, 0.045);
+  for (let i = 0; i < 3; i += 1) {
+    const arm = new THREE.Group();
+    arm.rotation.z = (i * Math.PI * 2) / 3;
+    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.09, 0.012), fanBladeMat);
+    blade.position.set(0.078, 0, 0);
+    blade.rotation.y = 0.42;
+    arm.add(blade);
+    fanRotor.add(arm);
+  }
+  const fanGlow = auraSprite(0x9fe6ff, 0.7);
+  fanGlow.position.set(0, 0.15, 0.12);
+  const fanMist = [];
+  for (let i = 0; i < 5; i += 1) {
+    const puff = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: auraTexture, color: 0xd8f6ff, transparent: true, depthWrite: false, toneMapped: false, opacity: 0,
+    }));
+    puff.position.set(0, 0.15, 0.14);
+    puff.userData.seed = i / 5;
+    fanMist.push(puff);
+    chillFan.add(puff);
+  }
+  chillFan.add(fanHandle, fanGripBand, fanNeck, fanRim, fanCage, fanMotor, fanHub, fanRotor, fanGlow);
+  chillFan.position.set(0.02, -0.3, 0.1);
+  chillFan.rotation.set(-0.24, 0, 0.06);
+  chillFan.scale.setScalar(1.5);
+  chillFan.visible = false;
+  arms[1].shoulder.add(chillFan);
+
   // 커피 마시기 타임라인 — 컵을 들어 입 앞에 대고 두 번 홀짝 마신 뒤 내린다.
   const smooth = value => {
     const t = clamp(value, 0, 1);
@@ -513,6 +566,27 @@ export function createCapybara(THREE) {
       out.armRz = -0.55 - Math.sin(t * 12) * 0.12;
       out.headX = -0.16;
       out.headZ = Math.sin(t * 5) * 0.08;
+      return out;
+    }
+    if (name === 'chill') {
+      // 열 식히기 — 팬을 번쩍 들고(0~0.36) 제자리 점프를 두 번 하며 미친 듯이 흔든 뒤(0.36~1.95),
+      // 고개를 젖히고 길게 "후우—" 하고 불어 버린다(1.95~2.9).
+      const t0 = actionTime;
+      const p = Math.min(1, Math.max(0, t0 / 0.36));
+      const blow = t0 >= 1.95;
+      const wave = Math.sin(t0 * 17);
+      out.armRx = -1.12 - 0.8 * p + (blow ? 0.42 : 0) + wave * (blow ? 0.06 : 0.34) * p;
+      out.armRz = -0.18 - 0.34 * p + wave * 0.44 * p;
+      out.armLx = -1.0 - 0.95 * p + Math.sin(t0 * 12 + 1.1) * (blow ? 0.12 : 0.38) * p;
+      out.armLz = 0.4 + Math.abs(Math.sin(t0 * 12)) * (blow ? 0.1 : 0.32);
+      out.headY = blow ? Math.sin(t0 * 6) * 0.14 : Math.sin(t0 * 16) * 0.36 * p;
+      out.headX = blow ? -0.36 : -0.06 + Math.sin(t0 * 8) * 0.1 * p;
+      out.headZ = Math.sin(t0 * 6.4) * 0.12 * p;
+      out.twist = Math.sin(t0 * 8.5) * 0.12 * p;
+      out.bodyY = track(t0, [[0, 0], [0.42, 0.02], [0.56, 0.11], [0.7, 0.02], [1.0, 0], [1.12, 0.12], [1.28, 0.02], [1.6, 0], [1.95, 0.03], [2.3, 0]]);
+      out.bodyX = (blow ? -0.16 : 0.05) + Math.sin(t0 * 8.5) * 0.05 * p;
+      out.legLx = -0.12 * p + Math.sin(t0 * 8.5) * 0.1 * p;
+      out.legRx = 0.12 * p - Math.sin(t0 * 8.5) * 0.1 * p;
       return out;
     }
     if (name === 'windup') {
@@ -799,7 +873,7 @@ export function createCapybara(THREE) {
     if (carry && name !== 'swing' && name !== 'drink' && name !== 'offer'
       && name !== 'punchL' && name !== 'punchR' && name !== 'shoot'
       && name !== 'throw' && name !== 'windup' && name !== 'sledge' && name !== 'uppercut'
-      && name !== 'chargeShoot' && name !== 'bigThrow') {
+      && name !== 'chargeShoot' && name !== 'bigThrow' && name !== 'chill') {
       const bob = name === 'walk' ? Math.sin(walkPhase) * 0.12 : Math.sin(time * 1.7) * 0.04;
       if (gear === 'balloon') {
         desired.armLx = carry[0] + bob;
@@ -833,6 +907,28 @@ export function createCapybara(THREE) {
     if (hammer.visible !== hammerVisible) hammer.visible = hammerVisible;
     blaster.visible = gear === 'blaster' && name !== 'drink' && name !== 'offer';
     balloonGear.visible = gear === 'balloon' && balloonHeld && name !== 'drink' && name !== 'offer';
+
+    // 냉풍 선풍기 — 열 식히기 자세일 때만 손에 들고 날개가 빠르게 돈다.
+    const wantFan = name === 'chill';
+    if (chillFan.visible !== wantFan) chillFan.visible = wantFan;
+    if (wantFan) {
+      fanRotor.rotation.z += dt * (36 + Math.sin(time * 3.1) * 5);
+      fanRim.rotation.z = Math.sin(time * 2.2) * 0.05;
+      fanGlow.material.opacity = 0.32 + Math.sin(time * 9) * 0.16;
+      fanGlow.scale.setScalar(0.62 + Math.sin(time * 9) * 0.08);
+      for (const puff of fanMist) {
+        const phase = (time * 1.45 + puff.userData.seed) % 1;
+        puff.position.z = 0.14 + phase * 0.46;
+        puff.position.x = Math.sin(phase * 6 + puff.userData.seed * 9) * 0.09 * phase;
+        puff.position.y = 0.15 + Math.cos(phase * 5 + puff.userData.seed * 7) * 0.07 * phase;
+        const size = 0.16 + phase * 0.36;
+        puff.scale.set(size, size, 1);
+        puff.material.opacity = Math.sin(Math.PI * Math.min(1, phase * 1.05)) * 0.52;
+      }
+    } else {
+      fanGlow.material.opacity = 0;
+      for (const puff of fanMist) puff.material.opacity = 0;
+    }
     applyChargeFx(time, name);
     if (name === 'swing' || name === 'punchL' || name === 'punchR' || name === 'shoot' || name === 'throw'
       || name === 'sledge' || name === 'uppercut' || name === 'chargeShoot' || name === 'bigThrow') swingHold += dt;
@@ -884,7 +980,7 @@ export function createCapybara(THREE) {
   return {
     root,
     update,
-    parts: { torso, head, cup, sledge, hammer, blaster, balloonGear },
+    parts: { torso, head, cup, sledge, hammer, blaster, balloonGear, chillFan, fanRotor },
     setPose: setPoseState,
     getPose: () => ({ ...pose, name: poseName }),
     sledgeVisible: () => sledge.visible,

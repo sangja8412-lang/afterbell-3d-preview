@@ -1,4 +1,4 @@
-import { roomUpdate } from './api.js?v=20261203b';
+import { roomUpdate } from './api.js?v=20261203c';
 import {
   enterBreak,
   enterRest,
@@ -14,10 +14,10 @@ import {
   shakeOn,
   swingHammer,
   toggleHammer,
-} from './walk.js?v=20261203b';
-import { BREAK_THEMES } from './smash.js?v=20261203b';
-import { TOOLS } from './tools.js?v=20261203b';
-import { startChat } from './chat.js?v=20261203b';
+} from './walk.js?v=20261203c';
+import { BREAK_THEMES } from './smash.js?v=20261203c';
+import { TOOLS } from './tools.js?v=20261203c';
+import { startChat } from './chat.js?v=20261203c';
 
 const presence = document.querySelector('#presence');
 const status = document.querySelector('#status');
@@ -154,6 +154,14 @@ function updateRoom(action) {
 
 /* -------------------------------- 버튼 -------------------------------- */
 
+// 독 높이가 공간·도구 모드마다 달라진다 — 채팅 입력바가 항상 독 바로 위에 앉도록 재서 넘긴다.
+const dockEl = document.querySelector('.dock');
+if (dockEl && 'ResizeObserver' in window) {
+  const paintDock = () => app.style.setProperty('--dock-h', Math.round(dockEl.getBoundingClientRect().height) + 'px');
+  new ResizeObserver(paintDock).observe(dockEl);
+  paintDock();
+}
+
 for (const button of document.querySelectorAll('[data-room]')) {
   button.addEventListener('click', () => {
     const next = button.dataset.room;
@@ -208,7 +216,7 @@ coffeeButton.addEventListener('click', () => {
 sighButton.addEventListener('click', () => {
   playAction('cool');
   updateRoom('sigh');
-  showReaction('🌬️ 잠깐 열을 식혔어요.');
+  showReaction('❄️ 후우—! 냉각 완료 🧊');
 });
 
 document.querySelector('#share').addEventListener('click', async () => {

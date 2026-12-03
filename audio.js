@@ -301,8 +301,26 @@ export const sfx = {
     noise({ dur: 0.24, gain: 0.06, from: 3200, to: 900, type: 'bandpass', delay: 0.14 });
   },
   // 망치 휘두르는 바람 소리
-  whoosh() {
-    noise({ dur: 0.2, gain: 0.055, from: 420, to: 2200, type: 'bandpass', q: 0.8 });
+  whoosh() { noise({ dur: 0.2, gain: 0.055, from: 420, to: 2200, type: 'bandpass', q: 0.8 }); },
+  /* ------------------------------ 열 식히기 ------------------------------ */
+  // 냉풍 팬 — 모터가 돌아가는 웅— 소리 + 시원한 바람 + 얼음 결정 부딪히는 맑은 소리
+  coolBlast() {
+    tone({ freq: 150, to: 340, type: 'sawtooth', dur: 0.55, gain: 0.045, lowpass: 900 });
+    noise({ dur: 0.9, gain: 0.15, from: 6200, to: 900, type: 'highpass' });
+    noise({ dur: 0.5, gain: 0.08, from: 1800, to: 300, type: 'bandpass', q: 0.7, delay: 0.08 });
+    for (let i = 0; i < 7; i += 1) {
+      tone({
+        freq: 1700 + Math.random() * 2100,
+        type: 'sine',
+        dur: 0.09 + Math.random() * 0.12,
+        gain: 0.045,
+        delay: 0.06 + i * 0.052,
+      });
+    }
+    tone({ freq: 1320, to: 1760, type: 'triangle', dur: 0.26, gain: 0.06, delay: 0.12 });
+    [523, 784, 1046].forEach((freq, i) => {
+      tone({ freq: freq * 2, type: 'sine', dur: 0.18, gain: 0.035, delay: 0.5 + i * 0.08 });
+    });
   },
   /* ---------------------- 기 모으기 · 도구별 필살기 ---------------------- */
   // 기를 모으기 시작할 때 — 도구마다 다른 상승음

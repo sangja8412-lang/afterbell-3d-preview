@@ -118,7 +118,10 @@ export function startChat({ room = 'IREN' } = {}) {
   const wrap = document.querySelector('#chat');
   const toggle = document.querySelector('#chat-toggle');
   const badge = document.querySelector('#chat-badge');
-  const panel = document.querySelector('#chat-panel');
+  const bar = document.querySelector('#chat-bar');
+  const historyBox = document.querySelector('#chat-history');
+  const historyToggle = document.querySelector('#chat-history-toggle');
+  const historyClose = document.querySelector('#chat-history-close');
   const roomTitle = document.querySelector('#chat-room');
   const stateLabel = document.querySelector('#chat-state');
   const nickButton = document.querySelector('#chat-name');
@@ -126,13 +129,13 @@ export function startChat({ room = 'IREN' } = {}) {
   const nameForm = document.querySelector('#chat-name-form');
   const nameInput = document.querySelector('#chat-name-input');
   const log = document.querySelector('#chat-log');
-  const form = document.querySelector('#chat-form');
+  const form = document.querySelector('#chat-bar');
   const input = document.querySelector('#chat-input');
   const hint = document.querySelector('#chat-hint');
   const closeButton = document.querySelector('#chat-close');
   const announce = document.querySelector('#chat-announce');
 
-  if (!wrap || !panel) return { setRoom() {}, open() {}, close() {}, toggle() {}, destroy() {} };
+  if (!wrap || !bar || !historyBox) return { setRoom() {}, open() {}, close() {}, toggle() {}, destroy() {} };
 
   const me = identity();
   const state = {
@@ -141,6 +144,7 @@ export function startChat({ room = 'IREN' } = {}) {
     lastKey: '',
     unread: 0,
     open: false,
+    historyOpen: false,
     ready: false,
     connected: false,
     offRoom: null,
@@ -156,6 +160,7 @@ export function startChat({ room = 'IREN' } = {}) {
   function paintHead() {
     roomTitle.textContent = ROOM_TITLE[state.room];
     nickLabel.textContent = me.name;
+    nickButton.title = me.name;
     hint.textContent = ROOM_HINT[state.room] + ' · ' + MAX_LEN + '자';
     hint.hidden = true;
   }
@@ -283,6 +288,9 @@ export function startChat({ room = 'IREN' } = {}) {
           state.unread += 1;
           setBadge(state.unread);
           preview(newest);
+        } else if (!state.historyOpen) {
+          // 입력바만 떠 있을 때도 이력 버튼이 조용히 빛나 새 대화를 알린다.
+          historyToggle.classList.add('has-new');
         }
         if (announce) announce.textContent = newest.n + ': ' + newest.m;
       }
@@ -344,23 +352,38 @@ export function startChat({ room = 'IREN' } = {}) {
 
   /* --- 열고 닫기 --- */
 
+  // 이력 패널 — 기본은 접힘. '📜 이력'을 누를 때만 펼친다.
+  function setHistory(on) {
+    state.historyOpen = Boolean(on) && state.open;
+    historyBox.hidden = !state.historyOpen;
+    historyToggle.setAttribute('aria-expanded', String(state.historyOpen));
+    historyToggle.setAttribute('aria-label', state.historyOpen ? '지난 대화 이력 접기' : '지난 대화 이력 펼치기');
+    historyToggle.classList.remove('has-new');
+    if (state.historyOpen) render(true);
+  }
+
   function open() {
     state.open = true;
     state.unread = 0;
     setBadge(0);
-    panel.hidden = false;
+    bar.hidden = false;
+    historyBox.hidden = !state.historyOpen;
     wrap.dataset.open = 'true';
     app.dataset.chat = 'open';
     toggle.setAttribute('aria-expanded', 'true');
     toggle.hidden = true;
     render(true);
-    // 글자만 떠 있는 채팅이라 여는 순간 키보드를 올리지 않는다 — 3D를 그대로 두고,
-    // 입력창을 누를 때만 키보드가 올라온다.
+    // 화면 가운데를 가리지 않게 1줄 입력바만 띄운다 — 여는 순간 키보드는 올리지 않고,
+    // 입력창을 누를 때만 올라온다. 하는 말은 캐릭터 머리 위 말풍선으로 바로 보인다.
   }
 
   function close() {
     state.open = false;
-    panel.hidden = true;
+    state.historyOpen = false;
+    bar.hidden = true;
+    historyBox.hidden = true;
+    historyToggle.setAttribute('aria-expanded', 'false');
+    historyToggle.classList.remove('has-new');
     wrap.dataset.open = 'false';
     delete app.dataset.chat;
     toggle.setAttribute('aria-expanded', 'false');
@@ -393,7 +416,10 @@ export function startChat({ room = 'IREN' } = {}) {
 
   toggle.addEventListener('click', togglePanel);
   closeButton.addEventListener('click', close);
+  historyToggle.addEventListener('click', () => setHistory(!state.historyOpen));
+  historyClose.addEventListener('click', () => setHistory(false));
   form.addEventListener('submit', (event) => { event.preventDefault(); send(); });
+  form.addEventListener('submit', () => { if (state.historyOpen) render(true); });
   input.addEventListener('keydown', (event) => {
     if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); send(); }
   });
@@ -414,6 +440,7 @@ export function startChat({ room = 'IREN' } = {}) {
     saveName(next);
     paintHead();
     nameForm.hidden = true;
+    render(true);
     say('이제 "' + next + '" 닉네임으로 보여요.');
     document.dispatchEvent(new CustomEvent('afterbell:nick', { detail: { name: next } }));
   });

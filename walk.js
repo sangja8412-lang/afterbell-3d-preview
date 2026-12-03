@@ -1,16 +1,17 @@
 // 장마감 대기실 — 두 공간(부수는 방 · 쉬는 공간) 3D 엔진.
 // 화면 스와이프로 시점 회전, 조이스틱·바닥 탭으로 걷기, 망치 모드에서는 손 닿는 물건을 연달아 부순다.
 
-import * as THREE from './vendor/three.module.js?v=20261203b';
-import { createCapybara } from './character.js?v=20261203b';
-import { makeBreakRoom } from './breakroom.js?v=20261203b';
-import { makeRestRoom } from './restroom.js?v=20261203b';
-import { BREAK_THEMES } from './smash.js?v=20261203b';
-import { sfx } from './audio.js?v=20261203b';
-import { TOOLS } from './tools.js?v=20261203b';
-import { createProjectiles } from './tools.js?v=20261203b';
-import { createWalkNpc } from './npc.js?v=20261203b';
-import { startLive } from './live.js?v=20261203b';
+import * as THREE from './vendor/three.module.js?v=20261203c';
+import { createCapybara } from './character.js?v=20261203c';
+import { makeBreakRoom } from './breakroom.js?v=20261203c';
+import { makeRestRoom } from './restroom.js?v=20261203c';
+import { BREAK_THEMES } from './smash.js?v=20261203c';
+import { sfx } from './audio.js?v=20261203c';
+import { TOOLS } from './tools.js?v=20261203c';
+import { createProjectiles } from './tools.js?v=20261203c';
+import { createWalkNpc } from './npc.js?v=20261203c';
+import { startLive } from './live.js?v=20261203c';
+import { createChillFx } from './chill.js?v=20261203c';
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const damp = (current, target, rate, dt) => current + (target - current) * (1 - Math.exp(-rate * dt));
@@ -132,9 +133,12 @@ const cameraLook = new THREE.Vector3();
 let camPosition = new THREE.Vector3();
 let shake = 0;
 
-// 커피를 마시는 동안만 쓰는 카메라 큐 — 캐릭터 정면 대각선으로 부드럽게 돌아 마시는 표정을 보여 준다.
-const drinkCam = { blend: 0, yaw: 0, active: false };
+// 커피 마시기·열 식히기 동안 쓰는 카메라 큐 — 캐릭터 정면 대각선으로 부드럽게 돌아
+// 마시는 표정·선풍기를 보여 준다.
+const drinkCam = { blend: 0, yaw: 0, active: false, preset: null };
 const DRINK_CAM = { yaw: 0.5, pitch: 0.14, distance: 2.9, lookY: 1.16 };
+// 열 식히기 — 조금 더 멀찍·비스듬하게 잡아야 냉기 폭발이 화면에 들어온다.
+const CHILL_CAM = { yaw: 0.62, pitch: 0.12, distance: 3.9, lookY: 1.22 };
 const angleDelta = (from, to) => {
   let d = (to - from) % (Math.PI * 2);
   if (d > Math.PI) d -= Math.PI * 2;
@@ -142,15 +146,17 @@ const angleDelta = (from, to) => {
   return d;
 };
 
-function updateDrinkCamera(dt, drinking) {
-  if (drinking && !drinkCam.active && !reducedMotion) {
+function updateDrinkCamera(dt, mode) {
+  const preset = mode === 'chill' ? CHILL_CAM : DRINK_CAM;
+  if (mode && !reducedMotion && (!drinkCam.active || drinkCam.preset !== preset)) {
     drinkCam.active = true;
+    drinkCam.preset = preset;
     // 캐릭터가 바라보는 쪽(정면)에서 살짝 비스듬한 자리로 돌린다.
-    drinkCam.yaw = angleDelta(view.yaw, charYaw - Math.PI + DRINK_CAM.yaw);
+    drinkCam.yaw = angleDelta(view.yaw, charYaw - Math.PI + preset.yaw);
   }
-  const goal = drinking && !reducedMotion ? 1 : 0;
-  drinkCam.blend = damp(drinkCam.blend, goal, goal ? 3.6 : 2.2, dt);
-  if (!drinking && drinkCam.blend < 0.002) {
+  const goal = mode && !reducedMotion ? 1 : 0;
+  drinkCam.blend = damp(drinkCam.blend, goal, goal ? (mode === 'chill' ? 5.4 : 3.6) : 2.2, dt);
+  if (!mode && drinkCam.blend < 0.002) {
     drinkCam.blend = 0;
     drinkCam.active = false;
   }
@@ -180,12 +186,19 @@ const combat = {
 let queuedAim = null;
 // 다른 사람을 탭하면 그 앞까지 걸어가 닿는 순간 때린다(난투).
 let queuedAvatar = null;
+// 여의도 존버맨을 탭하면 그 앞까지 걸어가 닿는 순간 때린다.
+let queuedNpc = null;
+// 원거리 도구로 사람을 탭했는데 아직 쿨다운이면, 풀리는 순간 대신 발사한다.
+let queuedShot = null;
 const npcTalk = document.querySelector('#npc-talk');
 const REACH = 1.55;
 let shakeEnabled = !reducedMotion;
 // 오함마 강타 때 뛰어오르는 높이 — 착지와 동시에 내리찍는다.
 const slamHop = { t: -1, duration: 0.44, height: 0.62 };
 const projectiles = renderer ? createProjectiles(THREE, scene) : null;
+// 열 식히기 연출 — 팬 눈보라·얼음 결정·바람 링·바닥 서리
+const chillFx = renderer ? createChillFx(THREE, scene) : null;
+const chill = { t: -1, step: 0, nextSpray: 0, bursts: 0 };
 const chargeFill = document.querySelector('#charge-fill');
 // 오른쪽 아래 전용 기 모으기 버튼 — 조이스틱과 짝을 이루는 원형 버튼.
 const chargePad = document.querySelector('#charge-pad');
@@ -198,7 +211,7 @@ const CHARGE_TIME = 0.9; // 꾹 눌러 0→100%까지
 const chargeStrikes = [];
 
 const actions = {
-  cool: { pose: 'cool', duration: 1700 },
+  cool: { pose: 'chill', duration: 2900 },
   gloves: { pose: 'gloves', duration: 1500 },
   drink: { pose: 'drink', duration: 2800 },
   offer: { pose: 'offer', duration: 1300 },
@@ -450,6 +463,8 @@ function enterSpace(next, announce = true) {
   view.distance = (room.view?.distance ?? 4.6) * (tall ? 1.18 : 1);
   speed = 0;
   activeAction = undefined;
+  chill.t = -1;
+  chillFx?.clear();
   doorLock = 0.7;
   camera.fov = fovFor(camera.aspect);
   camera.updateProjectionMatrix();
@@ -546,9 +561,24 @@ function tapWorld(event) {
   ranked.sort((a, b) => a.distance - b.distance);
   const first = ranked[0];
 
-  // 장투 NPC — 콕 찍으면 말풍선으로 장투를 권한다.
+  // 장투 NPC — 도구를 들지 않았으면 말 걸기, 들었으면 그대로 때리거나 쏜다.
   if (first?.kind === 'npc') {
-    npc.interact();
+    if (!combat.on) {
+      npc.interact();
+      return;
+    }
+    const spec = toolSpec();
+    const point = first.hit.point.clone();
+    if (spec.kind === 'ranged') {
+      if (!fireRanged({ point, npc: true })) {
+        // 방금 쏜 직후라면 쿨다운이 풀리는 대로 이 탭을 살려서 쏜다.
+        queuedShot = { point, npc: true, until: performance.now() + 1500 };
+      }
+      return;
+    }
+    const distance = Math.hypot(point.x - player.x, point.z - player.z);
+    if (distance <= spec.reach + 0.7) beginAttack({ point, npc: true });
+    else walkToNpc();
     return;
   }
   // 다른 사람 — 때리러 걸어가거나, 원거리 도구면 바로 쏜다.
@@ -859,13 +889,17 @@ function resolveTarget(prop, x, z) {
 }
 
 function pickTargetAt(event) {
-  if (!room?.breakables) return null;
+  if (!room) return null;
   const raycaster = raycasterFrom(event);
-  const hit = room.breakables.pick(raycaster);
+  const hit = room.breakables?.pick(raycaster) ?? null;
   const avatarHit = live?.pick(raycaster) ?? null;
+  const npcHit = space === 'break' && npc && npc.root.visible ? rayHitsNpc(raycaster) : null;
   const propDistance = hit ? camera.position.distanceTo(hit.point) : Infinity;
-  if (avatarHit && avatarHit.distance < propDistance) {
+  if (avatarHit && avatarHit.distance < propDistance && (!npcHit || avatarHit.distance < npcHit.distance)) {
     return { point: new THREE.Vector3(avatarHit.x, 1.0, avatarHit.z), avatarId: avatarHit.id };
+  }
+  if (npcHit && npcHit.distance < propDistance) {
+    return { point: npcHit.point.clone(), npc: true };
   }
   return hit ? { prop: hit.prop, point: hit.point, normal: hit.normal, mesh: hit.mesh } : null;
 }
@@ -875,6 +909,28 @@ function rayHitsNpc(raycaster) {
   const hits = raycaster.intersectObject(npc.root, true);
   if (!hits.length) return null;
   return { distance: hits[0].distance, point: hits[0].point.clone() };
+}
+
+// 여의도 존버맨도 표적이다 — 가슴 높이를 노린다.
+function npcTarget(point = null) {
+  if (!npc || space !== 'break' || !npc.root.visible) return null;
+  const pos = npc.position();
+  return { point: point ? point.clone() : new THREE.Vector3(pos.x, 1.0, pos.z), npc: true };
+}
+
+// 때리려면 존버맨 앞까지 걸어간다(1.15m 앞).
+function walkToNpc() {
+  if (!npc || !room) return;
+  const pos = npc.position();
+  const dx = player.x - pos.x;
+  const dz = player.z - pos.z;
+  const length = Math.hypot(dx, dz) || 1;
+  target.x = clamp(pos.x + (dx / length) * 1.15, room.bounds.minX + 0.4, room.bounds.maxX - 0.4);
+  target.z = clamp(pos.z + (dz / length) * 1.15, room.bounds.minZ + 0.4, room.bounds.maxZ - 0.4);
+  queuedNpc = { point: new THREE.Vector3(pos.x, 1.0, pos.z) };
+  queuedAim = null;
+  queuedAvatar = null;
+  faceTo(pos.x, pos.z);
 }
 
 /* --------------------------- 난투: 서로 때리기 --------------------------- */
@@ -1277,6 +1333,15 @@ function applyImpact() {
 
 function updateAttack(dt) {
   if (combat.cooldown > 0) combat.cooldown = Math.max(0, combat.cooldown - dt);
+  // 탭한 사람에게 쏘려고 기다리고 있던 한 발
+  if (queuedShot) {
+    if (performance.now() > queuedShot.until) queuedShot = null;
+    else if (combat.cooldown <= 0 && combat.on) {
+      const shot = queuedShot;
+      queuedShot = null;
+      fireRanged({ point: shot.point, npc: shot.npc });
+    }
+  }
   if (combat.charging) {
     combat.charge = Math.min(1, combat.charge + dt / CHARGE_TIME);
     capybara.setChargePower(combat.charge, combat.tool);
@@ -1341,6 +1406,20 @@ function updateAttack(dt) {
     }
     if (distance > 9) queuedAvatar = null;
   }
+  // 탭한 여의도 존버맨 앞에 닿으면 그를 때린다.
+  if (queuedNpc) {
+    if (!npc || space !== 'break' || !npc.root.visible) {
+      queuedNpc = null;
+    } else {
+      const distance = Math.hypot(queuedNpc.point.x - player.x, queuedNpc.point.z - player.z);
+      if (distance <= spec.reach + 0.7) {
+        beginAttack({ point: queuedNpc.point.clone(), npc: true });
+        queuedNpc = null;
+        return;
+      }
+      if (distance > 10) queuedNpc = null;
+    }
+  }
   const near = room.breakables.nearest(player.x, player.z, spec.reach);
   if (near) beginAttack(resolveTarget(near.prop, player.x, player.z));
 }
@@ -1387,6 +1466,7 @@ function syncChargePad() {
 export function setTool(name) {
   if (!Object.hasOwn(TOOLS, name)) return combat.tool;
   queuedAim = null;
+  queuedNpc = null;
   combat.tool = name;
   combat.swing = 0;
   combat.cooldown = 0;
@@ -1515,11 +1595,93 @@ function refreshSmashHud(force = false) {
 
 /* ------------------------------ 행동 · 이동 ------------------------------ */
 
+/* --- 열 식히기 : 팬을 들고 미친 듯이 흔들며 냉기를 폭발시킨다 --- */
+
+const CHILL_EMOTES = [
+  { at: 0.26, text: '후우—!! ❄️' },
+  { at: 0.96, text: '냉각 완료! 🧊' },
+  { at: 1.94, text: '멘탈 복구 중 💨' },
+];
+const CHILL_BURSTS = [0.3, 0.98, 1.98];
+
+function chillPoint() {
+  return new THREE.Vector3(player.x, 1.02, player.z);
+}
+
+function emote(text, ms = 1100) {
+  live?.bubbles.show('me:cool', {
+    name: '',
+    text,
+    getPos: () => ({ x: player.x, y: 2.32, z: player.z }),
+    seconds: ms,
+    tone: 'cool',
+  });
+}
+
+function startChill() {
+  chill.t = 0;
+  chill.step = 0;
+  chill.nextSpray = 0.18;
+  chill.bursts = 0;
+  chillFx?.clear();
+  sfx.coolBlast?.();
+  shake = Math.max(shake, 0.26);
+  if (shakeEnabled && !reducedMotion) {
+    try { navigator.vibrate?.([12, 26, 12, 30, 20, 26, 34]); } catch { /* noop */ }
+  }
+  if (!reducedMotion) {
+    appEl.classList.remove('cold-flash');
+    void appEl.offsetWidth;
+    appEl.classList.add('cold-flash');
+    clearTimeout(startChill.timer);
+    startChill.timer = setTimeout(() => appEl.classList.remove('cold-flash'), 1800);
+  }
+  emote('후우—!! ❄️', 1300);
+}
+
+function updateChill(dt) {
+  if (chill.t < 0) return;
+  chill.t += dt;
+  const t = chill.t;
+  // 팬 날개 앞에서 계속 뿜어지는 눈보라
+  if (chillFx && t > 0.2 && t < 2.05 && t >= chill.nextSpray) {
+    chill.nextSpray = t + 0.055;
+    const from = new THREE.Vector3();
+    capybara.parts.fanRotor.getWorldPosition(from);
+    const dir = new THREE.Vector3(Math.sin(charYaw), 0, Math.cos(charYaw));
+    chillFx.spray(from, dir, { count: 2, power: 1.2 });
+  }
+  // 세 번 크게 터진다 — 결정 파편 + 바람 링 + 바닥 서리
+  while (chill.bursts < CHILL_BURSTS.length && t >= CHILL_BURSTS[chill.bursts]) {
+    const power = 0.85 + chill.bursts * 0.24;
+    chillFx?.burst(chillPoint(), { count: 22 + chill.bursts * 7, power, up: 2.9 });
+    chillFx?.shockwave(new THREE.Vector3(player.x, 0.1, player.z), { rings: 3, power, facing: camera.position });
+    shake = Math.max(shake, 0.18 + power * 0.12);
+    chill.bursts += 1;
+  }
+  while (chill.step < CHILL_EMOTES.length && t >= CHILL_EMOTES[chill.step].at) {
+    emote(CHILL_EMOTES[chill.step].text, 1150);
+    chill.step += 1;
+  }
+  if (t >= 2.95) chill.t = -1;
+}
+
+// 제자리 점프 두 번 — 뿌리를 박차고 떠오른다.
+function chillLift() {
+  if (chill.t < 0) return 0;
+  const hump = (start, dur, height) => {
+    const k = (chill.t - start) / dur;
+    return k > 0 && k < 1 ? Math.sin(Math.PI * k) * height : 0;
+  };
+  return hump(0.48, 0.36, 0.19) + hump(1.04, 0.4, 0.27);
+}
+
 export function playAction(type) {
   if (!actions[type]) return;
   activeAction = { type, started: clock * 1000 };
   target.x = player.x;
   target.z = player.z;
+  if (type === 'cool') startChill();
 }
 
 export function resetWalker(nextMarket) {
@@ -1614,6 +1776,8 @@ function simulate(dt) {
 
   updateAttack(dt);
   projectiles?.update(dt);
+  updateChill(dt);
+  chillFx?.update(dt);
 
   // 문 앞에 닿으면 공간 전환
   if (room?.doors && doorLock <= 0) {
@@ -1649,7 +1813,8 @@ function simulate(dt) {
     slamHop.t += dt;
     if (slamHop.t >= slamHop.duration) slamHop.t = -1;
   }
-  const hopOffset = slamHop.t >= 0 ? Math.sin(Math.PI * (slamHop.t / slamHop.duration)) * slamHop.height : 0;
+  const hopOffset = (slamHop.t >= 0 ? Math.sin(Math.PI * (slamHop.t / slamHop.duration)) * slamHop.height : 0)
+    + chillLift();
   capybara.root.position.set(player.x, hopOffset, player.z);
   capybara.root.rotation.y = charYaw;
   let pose = 'idle';
@@ -1660,7 +1825,7 @@ function simulate(dt) {
   const actionTime = activeAction ? (clock * 1000 - activeAction.started) / 1000 : 0;
   capybara.update(dt, clock, { pose, speed, actionTime });
 
-  updateDrinkCamera(dt, pose === 'drink');
+  updateDrinkCamera(dt, pose === 'drink' ? 'drink' : pose === 'chill' ? 'chill' : null);
 
   lamp.position.set(player.x, 2.2, player.z);
 }
@@ -1683,10 +1848,11 @@ function frame(nowMs) {
 
   // 카메라 — 커피를 마시는 동안에는 정면 대각선으로 가까이
   const camBlend = drinkCam.blend;
-  const lookHeight = 1.0 + (DRINK_CAM.lookY - 1.0) * camBlend;
+  const camPreset = drinkCam.preset ?? DRINK_CAM;
+  const lookHeight = 1.0 + (camPreset.lookY - 1.0) * camBlend;
   const camYaw = view.yaw + drinkCam.yaw * camBlend;
-  const camPitch = view.pitch + (DRINK_CAM.pitch - view.pitch) * camBlend;
-  const camDistance = view.distance + (DRINK_CAM.distance - view.distance) * camBlend;
+  const camPitch = view.pitch + (camPreset.pitch - view.pitch) * camBlend;
+  const camDistance = view.distance + (camPreset.distance - view.distance) * camBlend;
   const solved = solveCamera(camYaw, camPitch, camDistance, lookHeight);
   const solvedDistance = solved.point.distanceTo(cameraLook);
   const scale = solvedDistance > 0.001 ? clamp(solved.clear / solvedDistance, 0.05, 1) : 1;
@@ -1750,7 +1916,7 @@ window.__afterbellDebug = {
   hammerOn: () => combat.on,
   setHammer,
   setTool,
-  v: '20261203b',
+  v: '20261203c',
   getTool: () => combat.tool,
   setToolMode,
   setPlayer: (x, z) => {
@@ -1936,6 +2102,37 @@ window.__afterbellDebug = {
   cameraObject: () => camera,
   sceneObject: () => scene,
   drink: () => playAction('drink'),
+  cool: () => playAction('cool'),
+  chillState: () => ({
+    t: Number(chill.t.toFixed(2)),
+    lift: Number(chillLift().toFixed(2)),
+    pose: capybara.getPose().name,
+    fan: capybara.parts.chillFan.visible,
+    rotor: Number(capybara.parts.fanRotor.rotation.z.toFixed(2)),
+    flash: appEl.classList.contains('cold-flash'),
+    ...(chillFx?.counts() ?? { shards: 0, puffs: 0, rings: 0, frost: 0 }),
+  }),
+  fireAtNpc: () => {
+    const pos = npc?.position();
+    if (!pos) return false;
+    return fireRanged({ point: new THREE.Vector3(pos.x, 1.0, pos.z), npc: true });
+  },
+  npcScreen: () => {
+    if (!npc || !npc.root.visible) return null;
+    const pos = npc.position();
+    const v = new THREE.Vector3(pos.x, 1.05, pos.z).project(camera);
+    return {
+      x: Math.round((v.x * 0.5 + 0.5) * innerWidth),
+      y: Math.round((-v.y * 0.5 + 0.5) * innerHeight),
+      visible: v.z < 1 && Math.abs(v.x) < 1 && Math.abs(v.y) < 1,
+      said: npc.state?.said ?? 0,
+      hits: npc.state?.hits ?? 0,
+      hop: npc.state?.hop ?? -1,
+      lastSay: npc.state?.lastSay ?? -1,
+    };
+  },
+  npcAim: () => (npcTarget() ? { point: npcTarget().point.toArray(), npc: true } : null),
+  npcWalk: () => { walkToNpc(); return queuedNpc !== null; },
   actionTime: () => (activeAction ? (clock * 1000 - activeAction.started) / 1000 : 0),
   character: () => capybara,
   getPose: () => ({ ...capybara.getPose(), speed }),
