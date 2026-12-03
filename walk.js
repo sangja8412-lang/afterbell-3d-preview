@@ -1,17 +1,17 @@
 // 장마감 대기실 — 두 공간(부수는 방 · 쉬는 공간) 3D 엔진.
 // 화면 스와이프로 시점 회전, 조이스틱·바닥 탭으로 걷기, 망치 모드에서는 손 닿는 물건을 연달아 부순다.
 
-import * as THREE from './vendor/three.module.js?v=20261203d';
-import { createCapybara } from './character.js?v=20261203d';
-import { makeBreakRoom } from './breakroom.js?v=20261203d';
-import { makeRestRoom } from './restroom.js?v=20261203d';
-import { BREAK_THEMES } from './smash.js?v=20261203d';
-import { sfx } from './audio.js?v=20261203d';
-import { TOOLS } from './tools.js?v=20261203d';
-import { createProjectiles } from './tools.js?v=20261203d';
-import { createWalkNpc } from './npc.js?v=20261203d';
-import { startLive } from './live.js?v=20261203d';
-import { createChillFx } from './chill.js?v=20261203d';
+import * as THREE from './vendor/three.module.js?v=20261203e';
+import { createCapybara } from './character.js?v=20261203e';
+import { makeBreakRoom } from './breakroom.js?v=20261203e';
+import { makeRestRoom } from './restroom.js?v=20261203e';
+import { BREAK_THEMES } from './smash.js?v=20261203e';
+import { sfx } from './audio.js?v=20261203e';
+import { TOOLS } from './tools.js?v=20261203e';
+import { createProjectiles } from './tools.js?v=20261203e';
+import { createWalkNpc } from './npc.js?v=20261203e';
+import { startLive } from './live.js?v=20261203e';
+import { createChillFx } from './chill.js?v=20261203e';
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const damp = (current, target, rate, dt) => current + (target - current) * (1 - Math.exp(-rate * dt));
@@ -190,6 +190,9 @@ let queuedAvatar = null;
 let queuedNpc = null;
 // 원거리 도구로 사람을 탭했는데 아직 쿨다운이면, 풀리는 순간 대신 발사한다.
 let queuedShot = null;
+// 허공 발사·헛스윙 검증용 기록 — 최근 12발과 헛스윙 횟수.
+const shotLog = [];
+let whiffCount = 0;
 const npcTalk = document.querySelector('#npc-talk');
 const REACH = 1.55;
 let shakeEnabled = !reducedMotion;
@@ -999,7 +1002,10 @@ function beginAttack(target = null, options = {}) {
   combat.swing = spec.swing;
   combat.impactDone = false;
   combat.cooldown = spec.cooldown;
-  combat.pending = target ? { ...target, charge: options.charge ?? 1 } : null;
+  // 대상이 없어도 지금 보는 방향 그대로 휘두른다 — 뒤에 있는 물건으로 돌아서지 않는다.
+  combat.pending = target
+    ? { ...target, charge: options.charge ?? 1 }
+    : { point: swingPoint(Math.min(spec.reach, 1.3)), whiff: true, charge: options.charge ?? 1 };
   if (target) combat.lastAim = target;
   combat.poseName = combat.tool === 'fist' ? (combat.punchSide ? 'punchR' : 'punchL') : 'swing';
   if (combat.tool === 'fist') {
@@ -1056,29 +1062,88 @@ function releaseCharge(aimOverride = null) {
   return true;
 }
 
-// 지금 기를 모아 때리면 맞을 대상 — 직전에 노리던 물건이 아직 가까우면 그걸 먼저 쓴다.
+// 허공에 쏠 때 탄이 날아가 멈추는 거리(방 경계에 닿으면 그 앞).
+const BLASTER_FORWARD = 9;
+const BALLOON_FORWARD = 7.5;
+
+// 보고 있는 방향 그대로 distance 앞 — 방 밖으로는 나가지 않고, 방향은 그대로 둔다.
+function forwardPoint(distance, y = 1.0) {
+  const b = room?.bounds;
+  const sx = Math.sin(charYaw);
+  const sz = Math.cos(charYaw);
+  if (!b) return new THREE.Vector3(player.x + sx * distance, y, player.z + sz * distance);
+  let d = distance;
+  if (sx > 1e-4) d = Math.min(d, (b.maxX - 0.4 - player.x) / sx);
+  else if (sx < -1e-4) d = Math.min(d, (b.minX + 0.4 - player.x) / sx);
+  if (sz > 1e-4) d = Math.min(d, (b.maxZ - 0.4 - player.z) / sz);
+  else if (sz < -1e-4) d = Math.min(d, (b.minZ + 0.4 - player.z) / sz);
+  d = Math.max(0.6, d);
+  return new THREE.Vector3(player.x + sx * d, y, player.z + sz * d);
+}
+
+function isInFront(point, halfAngle = Math.PI / 2.2) {
+  if (!point) return true;
+  const dx = point.x - player.x;
+  const dz = point.z - player.z;
+  const length = Math.hypot(dx, dz);
+  if (length < 0.6) return true;
+  return (dx * Math.sin(charYaw) + dz * Math.cos(charYaw)) / length >= Math.cos(halfAngle);
+}
+
+// 보고 있는 방향 부채꼴 안에서 가장 가까운 표적 — 부술 물건·다른 유저·존버맨.
+function forwardTarget(range, halfAngle = Math.PI / 3) {
+  if (!room) return null;
+  const fx = Math.sin(charYaw);
+  const fz = Math.cos(charYaw);
+  const cosLimit = Math.cos(halfAngle);
+  let best = null;
+  let bestDistance = Infinity;
+  const consider = (x, z, distance, make) => {
+    if (!(distance <= range) || distance >= bestDistance) return;
+    if (distance > 0.55) {
+      const dx = x - player.x;
+      const dz = z - player.z;
+      const length = Math.hypot(dx, dz);
+      if (length > 0.001 && (dx * fx + dz * fz) / length < cosLimit) return;
+    }
+    best = make();
+    bestDistance = distance;
+  };
+  for (const prop of room.breakables?.props ?? []) {
+    if (prop.broken()) continue;
+    consider(prop.center.x, prop.center.z, prop.distanceTo(player.x, player.z),
+      () => resolveTarget(prop, player.x, player.z));
+  }
+  for (const peer of live?.peersHere?.() ?? []) {
+    const x = peer.liveX ?? peer.x;
+    const z = peer.liveZ ?? peer.z;
+    consider(x, z, Math.hypot(x - player.x, z - player.z),
+      () => ({ point: new THREE.Vector3(x, 1.0, z), avatarId: peer.id }));
+  }
+  if (npc && space === 'break' && npc.root.visible) {
+    const pos = npc.position();
+    consider(pos.x, pos.z, Math.hypot(pos.x - player.x, pos.z - player.z), () => npcTarget());
+  }
+  return best;
+}
+
+// 지금 기를 모아 때리면 맞을 대상 — 앞쪽에 있는 것만 고른다. 앞이 비면 null(허공으로 나간다).
 function chooseAim() {
   if (!room?.breakables) return null;
   const spec = toolSpec();
   const last = combat.lastAim;
   if (last?.prop && !last.prop.broken()) {
-    const reach = spec.kind === 'ranged' ? 26 : spec.reach + 1.4;
-    if (last.prop.distanceTo(player.x, player.z) <= reach) return last;
+    const reach = spec.kind === 'ranged' ? 30 : spec.reach + 1.4;
+    if (last.prop.distanceTo(player.x, player.z) <= reach && isInFront(last.point ?? last.prop.center)) return last;
   }
-  if (spec.kind === 'ranged') {
-    const near = room.breakables.nearest(player.x, player.z, 28);
-    return near ? resolveTarget(near.prop, player.x, player.z) : null;
-  }
-  return nearestMeleeTarget(spec.reach + 0.85);
+  // 뒤에 남은 물건을 향해 돌아서지 않는다 — 보는 방향 앞쪽에서만 찾는다.
+  if (spec.kind === 'ranged') return forwardTarget(combat.tool === 'blaster' ? 26 : 11, Math.PI / 3.4);
+  return forwardTarget(spec.reach + 0.55, 0.92);
 }
 
 // 전방 1.3m 바닥 — 맞을 물건이 없어도 허공에 휘둘러 충격파는 보이게.
 function swingPoint(distance = 1.3) {
-  return new THREE.Vector3(
-    clamp(player.x + Math.sin(charYaw) * distance, room.bounds.minX + 0.4, room.bounds.maxX - 0.4),
-    0.9,
-    clamp(player.z + Math.cos(charYaw) * distance, room.bounds.minZ + 0.4, room.bounds.maxZ - 0.4),
-  );
+  return forwardPoint(distance, 0.9);
 }
 
 function chargedAttack(tool, ratio, aimOverride = null) {
@@ -1106,7 +1171,10 @@ function chargedAttack(tool, ratio, aimOverride = null) {
     const from = capybara.pawWorld(tool === 'balloon' ? 0 : 1, new THREE.Vector3());
     from.y = Math.max(from.y + 0.25, 1.02);
     const captured = aim ? { ...aim } : null;
-    const to = captured ? captured.point.clone() : new THREE.Vector3(player.x + Math.sin(charYaw) * 7, 1.0, player.z + Math.cos(charYaw) * 7);
+    // 앞에 대상이 없으면 보는 방향 그대로 — 거대 탄도 방 끝에서 터진다.
+    const to = captured
+      ? captured.point.clone()
+      : forwardPoint(tool === 'blaster' ? BLASTER_FORWARD + 0.4 : BALLOON_FORWARD + 0.5, 1.0);
     if (tool === 'blaster') {
       sfx.chargedShot?.('blaster');
       projectiles.firePlasma({
@@ -1224,12 +1292,17 @@ function nearestMeleeTarget(reach) {
 function fireRanged(target) {
   const spec = toolSpec();
   if (combat.cooldown > 0 || !projectiles) return false;
-  let aim = target;
-  if (!aim) {
-    const near = room?.breakables?.nearest(player.x, player.z, 30);
-    if (!near) return false;
-    aim = resolveTarget(near.prop, player.x, player.z);
-  }
+  // 앞이 비어 있어도 그대로 한 발 — 보는 방향으로 날아가 방 끝에서 멈춘다.
+  const forward = !target;
+  const aim = target ?? { point: forwardPoint(combat.tool === 'blaster' ? BLASTER_FORWARD : BALLOON_FORWARD, 1.0) };
+  shotLog.push({
+    tool: combat.tool,
+    forward,
+    yaw: Number(charYaw.toFixed(2)),
+    to: [Number(aim.point.x.toFixed(2)), Number(aim.point.z.toFixed(2))],
+    target: aim.prop?.label ?? (aim.avatarId ? 'user' : aim.npc ? 'npc' : null),
+  });
+  if (shotLog.length > 12) shotLog.shift();
   combat.cooldown = spec.cooldown;
   combat.swingTime = spec.swing;
   combat.swing = spec.swing;
@@ -1237,7 +1310,7 @@ function fireRanged(target) {
   combat.pending = null;
   combat.poseName = combat.tool === 'blaster' ? 'shoot' : 'throw';
   capybara.swing(combat.poseName);
-  if (speed < 0.4) faceTo(aim.point.x, aim.point.z);
+  if (!forward && speed < 0.4) faceTo(aim.point.x, aim.point.z);
   const from = capybara.pawWorld(combat.tool === 'balloon' ? 0 : 1, new THREE.Vector3());
   from.y = Math.max(from.y + 0.3, 0.95);
   const captured = { ...aim };
@@ -1322,13 +1395,23 @@ function applyImpact() {
     combat.pending = null;
     return;
   }
-  if (pending?.avatarId) {
+  if (pending?.avatarId || pending?.npc) {
     combat.pending = null;
     return;
   }
-  if (!room?.breakables) return;
-  const nearest = room.breakables.nearest(player.x, player.z, spec.reach + 0.35);
-  if (nearest) strikeTarget(resolveTarget(nearest.prop, player.x, player.z), power, combat.tool);
+  // 허공 스윙 — 앞에 아무것도 없으면 뒤에 남은 물건을 찾아가지 않고 그냥 휘두른다.
+  combat.pending = null;
+  swingMiss(point);
+}
+
+// 빈 허공 스윙 — 먼지 한 줌과 바람 소리만 남기고 물건은 건드리지 않는다.
+function swingMiss(point, spec = toolSpec()) {
+  whiffCount += 1;
+  const color = spec.charged?.color ?? [0.86, 0.84, 0.78];
+  room?.breakables?.blast(new THREE.Vector3(point.x, 0.06, point.z), {
+    power: 0.35, color, rings: 1, scale: 0.4, chips: 0, sparks: 0, flash: 0.2, shake: 0.03,
+  });
+  if (combat.tool === 'fist') sfx.whoosh?.();
 }
 
 function updateAttack(dt) {
@@ -1925,7 +2008,7 @@ window.__afterbellDebug = {
   hammerOn: () => combat.on,
   setHammer,
   setTool,
-  v: '20261203d',
+  v: '20261203e',
   getTool: () => combat.tool,
   setToolMode,
   setPlayer: (x, z) => {
@@ -2178,6 +2261,73 @@ window.__afterbellDebug = {
   takeHit: payload => applyRemoteHit(payload),
   impactState: () => ({ stun: Number(impact.stun.toFixed(2)), x: Number(impact.x.toFixed(2)), z: Number(impact.z.toFixed(2)) }),
   hitPlayers: (radius = 1.6, power = 1, tool = 'hammer') => hitPlayersAround(swingPoint(1.25), radius, power, tool),
+  // 검증용 — 전방 조준·허공 발사·헛스윙 확인.
+  yaw: () => Number(charYaw.toFixed(3)),
+  setYaw: value => { charYaw = value; return charYaw; },
+  faceNearest: () => {
+    const near = room?.breakables?.nearest(player.x, player.z, 30);
+    if (!near) return null;
+    charYaw = Math.atan2(near.prop.center.x - player.x, near.prop.center.z - player.z);
+    return { label: near.prop.label, yaw: Number(charYaw.toFixed(3)) };
+  },
+  forwardTarget: (range, halfAngle) => {
+    const aim = forwardTarget(range, halfAngle);
+    return aim ? { prop: aim.prop?.label ?? null, avatar: aim.avatarId ?? null, npc: Boolean(aim.npc), point: aim.point.toArray().map(v => Number(v.toFixed(2))) } : null;
+  },
+  aim: () => {
+    const aim = chooseAim();
+    return aim ? { prop: aim.prop?.label ?? null, avatar: aim.avatarId ?? null, npc: Boolean(aim.npc), point: aim.point.toArray().map(v => Number(v.toFixed(2))) } : null;
+  },
+  shotLog: () => shotLog.slice(),
+  whiffs: () => whiffCount,
+  refill: () => refillSmash(),
+  pendingInfo: () => ({
+    has: Boolean(combat.pending),
+    whiff: Boolean(combat.pending?.whiff),
+    prop: combat.pending?.prop?.label ?? null,
+    avatar: combat.pending?.avatarId ?? null,
+    npc: Boolean(combat.pending?.npc),
+    point: combat.pending?.point ? combat.pending.point.toArray().map(v => Number(v.toFixed(2))) : null,
+  }),
+  impact: () => { capybara.swing('swing'); applyImpact(); return true; },
+  projectiles: () => projectiles?.count?.() ?? 0,
+  // 검증용 — 직전 조준·쿨다운·펜딩을 비운다.
+  resetAim: () => {
+    combat.lastAim = null;
+    combat.cooldown = 0;
+    combat.swing = 0;
+    combat.pending = null;
+    return true;
+  },
+  // 검증용 — 방 안 물건을 전부 부순 상태를 만든다.
+  breakAll: () => {
+    const b = room?.breakables;
+    if (!b) return null;
+    let guard = 0;
+    let left = true;
+    while (left && guard < 900) {
+      left = false;
+      for (const prop of b.props) {
+        if (prop.broken()) continue;
+        const meshes = prop.hitMeshes ?? [];
+        const tries = Math.max(1, meshes.length);
+        for (let i = 0; i < tries; i += 1) {
+          guard += 1;
+          if (guard > 9000) break;
+          const point = prop.strikePoint(player.x, player.z);
+          b.strike(prop, point, new THREE.Vector3(0, 1, 0), meshes[i % tries] ?? meshes[0], 12, 'hammer');
+          if (prop.broken()) break;
+        }
+        if (!prop.broken()) left = true;
+      }
+    }
+    refreshSmashHud(true);
+    return {
+      stats: b.stats(),
+      strikes: guard,
+      left: b.props.filter(prop => !prop.broken()).map(prop => prop.label + '/' + prop.type),
+    };
+  },
   bubbleShow: (key, name, text) => live?.bubbles.show(key, {
     name,
     text,

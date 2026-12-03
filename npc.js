@@ -6,7 +6,7 @@
  *  "때려도 난 장투한다!"라고 받아친다. (이름은 '여의도 존버맨')
  * ------------------------------------------------------------------ */
 
-import { createCapybara } from './character.js?v=20261203d';
+import { createCapybara } from './character.js?v=20261203e';
 
 const LINES = {
   IREN: [
