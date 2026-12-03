@@ -338,10 +338,15 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
 .actions button .ico { font-size: 17px; line-height: 1.1; }
 .actions button .lbl { white-space: nowrap; }
 .actions button:active { transform: scale(.96); background: rgba(255, 255, 255, .12); }
-#coffee { background: var(--accent); color: #0c2321; }
-#coffee:active { background: var(--accent); filter: brightness(.94); }
-#drink { background: rgba(255, 255, 255, .06); }
-#sigh { background: rgba(255, 255, 255, .06); }
+/* 평상시엔 세 버튼이 모두 같은 기본 배경 — 방금 누른 버튼만 동작하는 동안 민트색으로 켜진다. */
+#drink, #coffee, #sigh { background: rgba(255, 255, 255, .06); color: #eef6f5; }
+#drink.playing, #coffee.playing, #sigh.playing {
+  background: var(--accent); color: #0c2321;
+  box-shadow: 0 0 12px var(--accent-soft);
+}
+#drink.playing:active, #coffee.playing:active, #sigh.playing:active {
+  background: var(--accent); filter: brightness(.94);
+}
 
 /* ------------------------------ 도구 선택 바 ------------------------------ */
 .tools {

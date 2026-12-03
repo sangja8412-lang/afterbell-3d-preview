@@ -1,17 +1,17 @@
 // 장마감 대기실 — 두 공간(부수는 방 · 쉬는 공간) 3D 엔진.
 // 화면 스와이프로 시점 회전, 조이스틱·바닥 탭으로 걷기, 망치 모드에서는 손 닿는 물건을 연달아 부순다.
 
-import * as THREE from './vendor/three.module.js?v=20261203c';
-import { createCapybara } from './character.js?v=20261203c';
-import { makeBreakRoom } from './breakroom.js?v=20261203c';
-import { makeRestRoom } from './restroom.js?v=20261203c';
-import { BREAK_THEMES } from './smash.js?v=20261203c';
-import { sfx } from './audio.js?v=20261203c';
-import { TOOLS } from './tools.js?v=20261203c';
-import { createProjectiles } from './tools.js?v=20261203c';
-import { createWalkNpc } from './npc.js?v=20261203c';
-import { startLive } from './live.js?v=20261203c';
-import { createChillFx } from './chill.js?v=20261203c';
+import * as THREE from './vendor/three.module.js?v=20261203d';
+import { createCapybara } from './character.js?v=20261203d';
+import { makeBreakRoom } from './breakroom.js?v=20261203d';
+import { makeRestRoom } from './restroom.js?v=20261203d';
+import { BREAK_THEMES } from './smash.js?v=20261203d';
+import { sfx } from './audio.js?v=20261203d';
+import { TOOLS } from './tools.js?v=20261203d';
+import { createProjectiles } from './tools.js?v=20261203d';
+import { createWalkNpc } from './npc.js?v=20261203d';
+import { startLive } from './live.js?v=20261203d';
+import { createChillFx } from './chill.js?v=20261203d';
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const damp = (current, target, rate, dt) => current + (target - current) * (1 - Math.exp(-rate * dt));
@@ -462,7 +462,7 @@ function enterSpace(next, announce = true) {
   view.pitch = (room.view?.pitch ?? 0.22) + (tall ? 0.03 : 0);
   view.distance = (room.view?.distance ?? 4.6) * (tall ? 1.18 : 1);
   speed = 0;
-  activeAction = undefined;
+  setActiveAction(undefined);
   chill.t = -1;
   chillFx?.clear();
   doorLock = 0.7;
@@ -1676,9 +1676,17 @@ function chillLift() {
   return hump(0.48, 0.36, 0.19) + hump(1.04, 0.4, 0.27);
 }
 
+// 몸짓(커피 마시기·커피 건네기·열 식히기)은 한 곳에서만 바뀐다 — 바뀔 때마다 버튼 하이라이트에 알린다.
+function setActiveAction(next) {
+  const before = activeAction?.type ?? null;
+  activeAction = next;
+  const after = next?.type ?? null;
+  if (before !== after) document.dispatchEvent(new CustomEvent('afterbell:action', { detail: { type: after } }));
+}
+
 export function playAction(type) {
   if (!actions[type]) return;
-  activeAction = { type, started: clock * 1000 };
+  setActiveAction({ type, started: clock * 1000 });
   target.x = player.x;
   target.z = player.z;
   if (type === 'cool') startChill();
@@ -1767,12 +1775,12 @@ function simulate(dt) {
   if (activeAction && (stickHeld || Math.hypot(target.x - player.x, target.z - player.z) > 0.06)) {
     // 걷기 시작하면 하던 몸짓은 바로 끝난다(컵을 입에 댄 채 걷지 않도록).
     if (activeAction.type === 'cool') { chill.t = -1; appEl.classList.remove('cold-flash'); }   // 열 식히기 냉기도 함께 멎는다
-    activeAction = undefined;
+    setActiveAction(undefined);
   }
 
   if (activeAction) {
     const action = actions[activeAction.type];
-    if (clock * 1000 - activeAction.started >= action.duration) activeAction = undefined;
+    if (clock * 1000 - activeAction.started >= action.duration) setActiveAction(undefined);
   }
 
   updateAttack(dt);
@@ -1917,7 +1925,7 @@ window.__afterbellDebug = {
   hammerOn: () => combat.on,
   setHammer,
   setTool,
-  v: '20261203c',
+  v: '20261203d',
   getTool: () => combat.tool,
   setToolMode,
   setPlayer: (x, z) => {

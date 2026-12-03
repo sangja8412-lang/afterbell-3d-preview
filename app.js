@@ -1,4 +1,4 @@
-import { roomUpdate } from './api.js?v=20261203c';
+import { roomUpdate } from './api.js?v=20261203d';
 import {
   enterBreak,
   enterRest,
@@ -14,10 +14,10 @@ import {
   shakeOn,
   swingHammer,
   toggleHammer,
-} from './walk.js?v=20261203c';
-import { BREAK_THEMES } from './smash.js?v=20261203c';
-import { TOOLS } from './tools.js?v=20261203c';
-import { startChat } from './chat.js?v=20261203c';
+} from './walk.js?v=20261203d';
+import { BREAK_THEMES } from './smash.js?v=20261203d';
+import { TOOLS } from './tools.js?v=20261203d';
+import { startChat } from './chat.js?v=20261203d';
 
 const presence = document.querySelector('#presence');
 const status = document.querySelector('#status');
@@ -202,6 +202,18 @@ refillButton.addEventListener('click', () => {
   refillSmash();
 });
 
+const actionButtons = { drink: drinkButton, offer: coffeeButton, cool: sighButton };
+
+// 방금 누른 몸짓 버튼만 동작하는 동안 민트색으로 켠다(걷기로 끊기거나 끝나면 바로 꺼진다).
+function paintAction(type) {
+  for (const [key, button] of Object.entries(actionButtons)) {
+    const on = key === type;
+    button.classList.toggle('playing', on);
+    button.setAttribute('aria-pressed', String(on));
+  }
+}
+paintAction(null);
+
 drinkButton.addEventListener('click', () => {
   playAction('drink');
   showReaction('☕ 따뜻한 커피를 한 모금 마셨어요.');
@@ -242,6 +254,7 @@ document.addEventListener('afterbell:tool', event => {
   syncHammerUi();
   if (event.detail?.hint) showStatus(TOOLS[event.detail.tool].icon + ' ' + event.detail.hint);
 });
+document.addEventListener('afterbell:action', event => paintAction(event.detail?.type ?? null));
 document.addEventListener('afterbell:wreck-stage', event => {
   const stage = document.querySelector('#smash-stage');
   if (!stage) return;
