@@ -247,3 +247,14 @@ Web Audio로 합성합니다 — 도구별 소리(주먹 퍽, 망치 타격·바
 이전 3공간·파쇄장·미니게임 코드(`missions.js`, `rooms.js`의 방 빌더)는 저장소에 남아 있지만 이 2공간 화면에서는 쓰지 않습니다.
 
 데스크톱에서 390×844 화면을 그대로 보려면 `preview-390.html`을 엽니다.
+
+## 채팅 안전장치 · 개인정보 처리방침 (2026-12-03, App Store 1.0(4))
+
+App Store 심사 Guideline 1.2(UGC) 대응으로 붙인 것들. 캐시 버전 `20261203f`.
+
+- **이용 규칙 동의** — 채팅을 처음 열면 `#rules` 카드가 뜨고, 동의 체크 후에만 전송할 수 있다(동의는 `localStorage` `afterbell-rules-v1`). 다시 보기: 채팅 바 `📜 이력` → 머리말 `ⓘ`.
+- **금칙어·스팸 필터** — `safety.js`의 `maskText()`가 욕설(씨발·존나·병신 등)을 앞 글자만 남기고 가리고, 링크는 "링크는 올릴 수 없어요"로, 같은 글자 7회 이상 도배는 2회로 줄인다. 보낼 때와 그릴 때 모두 통과한다.
+- **신고·차단** — 다른 사람 메시지마다 `🚩`(`.chat-msg-flag`). 사유(욕설·비방/투자 권유·스팸/성적·불쾌/기타)를 골라 신고하면 `afterbell-reports/{room}`에 기록되고, 이어서 바로 차단할 수 있다. 차단은 `localStorage` `afterbell-block-v1`(id+닉네임)에 저장되어 그 사람의 메시지·3D 캐릭터·머리 위 말풍선이 즉시 사라진다. 해제는 이력 머리말 `🚫`(차단 관리) 또는 접속자 목록의 `차단` 버튼.
+- **개인정보 처리방침** — `privacy.html`(한국어·영어). 수집 항목(익명 닉네임·채팅·게임 안 좌표), 보관(1시간 뒤 삭제), 제3자(Google Firebase), 아동·문의(`sangja8412@gmail.com`).
+- **Firebase 규칙** — `chat-rules-v3.json`(게시 완료). `afterbell-reports/{room}/{rid}`는 **쓰기만** 허용(검증: by·bn·to·n·r·m·t), 읽기는 거부. 기존 chapel·chat·presence·hits 규칙은 그대로.
+- 검증 스크립트: `../qa_safety.py`(2인 접속 신고·차단·마스킹·말풍선), `../qa_safety_shots.py`(화면 캡처), `../qa_live_safety.py`(라이브), `../qa_ios_www_safety.py`(iOS 번들 사본).
