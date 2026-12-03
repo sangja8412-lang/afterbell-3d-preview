@@ -9,9 +9,10 @@
  *  - afterbell-hits/{room}/{hitId}        : 때린 사람 → 맞은 사람 한 방
  * ------------------------------------------------------------------ */
 
-import { createCapybara } from './character.js?v=20261203e';
-import { sfx } from './audio.js?v=20261203e';
-import { chatIdentity } from './chat.js?v=20261203e';
+import { createCapybara } from './character.js?v=20261203f';
+import { sfx } from './audio.js?v=20261203f';
+import { chatIdentity } from './chat.js?v=20261203f';
+import { blockUser, isBlocked } from './safety.js?v=20261203f';
 
 const FIREBASE_CONFIG = {
   apiKey: 'AIzaSyAGpy_dxNeLMh2tUDCT6-sxjhaz32r1hbQ',
@@ -263,6 +264,7 @@ export function startLive(ctx) {
     count: 1,
     combo: 0,
     comboT: 0,
+    lastPresence: null,
   };
 
   const myPos = () => ({ x: player.x, z: player.z });
@@ -421,10 +423,13 @@ export function startLive(ctx) {
   }
 
   function applyPeers(value) {
+    state.lastPresence = value || {};
     const fresh = new Map();
     for (const [id, entry] of Object.entries(value)) {
       if (!entry || typeof entry !== 'object') continue;
       if (id === me.id) continue;
+      // 차단한 사용자는 캐릭터·이름표·목록에서도 바로 사라진다.
+      if (isBlocked(id, entry.n)) continue;
       fresh.set(id, {
         id,
         name: String(entry.n || '지나가는 개미').slice(0, 20),
@@ -506,6 +511,16 @@ export function startLive(ctx) {
         + '<b></b><em></em>';
       item.querySelector('b').textContent = peer.name;
       item.querySelector('em').textContent = icon + ' ' + (peer.tool !== 'none' ? TOOL_NAME[peer.tool] || '' : '맨손') + ' · ' + where;
+      const blockBtn = document.createElement('button');
+      blockBtn.type = 'button';
+      blockBtn.className = 'roster-block';
+      blockBtn.textContent = '차단';
+      blockBtn.setAttribute('aria-label', peer.name + ' 님 차단');
+      blockBtn.addEventListener('click', (event) => {
+        event.stopPropagation();
+        blockUser({ id: peer.id, name: peer.name });
+      });
+      item.append(blockBtn);
       rosterEl.append(item);
     }
     const note = document.createElement('li');
@@ -769,6 +784,7 @@ export function startLive(ctx) {
     const detail = event.detail || {};
     if (!detail.m) return;
     if (detail.t && Date.now() - detail.t > 15000) return;
+    if (isBlocked(detail.s, detail.n)) return;
     if (detail.s === me.id) {
       bubbles.show('me', {
         name: '나 · ' + me.name,
@@ -791,6 +807,11 @@ export function startLive(ctx) {
 
   document.addEventListener('afterbell:nick', (event) => {
     if (event.detail?.name) setNick(event.detail.name);
+  });
+
+  // 차단·해제하면 캐릭터와 목록을 다시 그린다(마지막으로 받은 접속 정보 그대로).
+  document.addEventListener('afterbell:blockchange', () => {
+    applyPeers(state.lastPresence || {});
   });
 
   document.addEventListener('afterbell:space', (event) => {

@@ -7,6 +7,21 @@
  *  섞이지 않는다. 부수기·파괴 상태는 지금처럼 내 화면에만 남는다.
  * ------------------------------------------------------------------ */
 
+import {
+  RULES,
+  REPORT_REASONS,
+  blockedEntries,
+  blockUser,
+  giveConsent,
+  hasConsent,
+  isBlocked,
+  maskText,
+  setReportSink,
+  submitReport,
+  unblockUser,
+  wasMasked,
+} from './safety.js?v=20261203f';
+
 const FIREBASE_CONFIG = {
   apiKey: 'AIzaSyAGpy_dxNeLMh2tUDCT6-sxjhaz32r1hbQ',
   authDomain: 'little-chapel-live.firebaseapp.com',
@@ -27,6 +42,7 @@ const ROOM_HINT = {
 const MAX_LEN = 120;
 const KEEP = 50;
 const COOLDOWN = 1200;
+const REPORTS_PATH = 'afterbell-reports';
 
 const NICKNAMES = [
   '존버하는 카피바라', '물타기 장인', '손절은 안 해', '개미 한 마리', '월급루팡',
@@ -134,10 +150,37 @@ export function startChat({ room = 'IREN' } = {}) {
   const hint = document.querySelector('#chat-hint');
   const closeButton = document.querySelector('#chat-close');
   const announce = document.querySelector('#chat-announce');
+  const rulesButton = document.querySelector('#chat-rules-btn');
+  const blockedButton = document.querySelector('#chat-blocked-btn');
+  const blockedCount = document.querySelector('#chat-blocked-count');
+
+  /* --- 안전장치 화면(규칙 동의·신고/차단·차단 관리) --- */
+  const rulesLayer = document.querySelector('#rules');
+  const rulesList = document.querySelector('#rules-list');
+  const rulesCheck = document.querySelector('#rules-check');
+  const rulesOk = document.querySelector('#rules-ok');
+  const rulesClose = document.querySelector('#rules-close');
+  const rulesLater = document.querySelector('#rules-later');
+  const safetyLayer = document.querySelector('#safety-sheet');
+  const safetyTitle = document.querySelector('#safety-title');
+  const safetyWho = document.querySelector('#safety-who');
+  const safetyReasons = document.querySelector('#safety-reasons');
+  const safetyReport = document.querySelector('#safety-report');
+  const safetyBlock = document.querySelector('#safety-block');
+  const safetyClose = document.querySelector('#safety-close');
+  const safetyDone = document.querySelector('#safety-done');
+  const safetyDoneText = document.querySelector('#safety-done-text');
+  const safetyDoneBlock = document.querySelector('#safety-done-block');
+  const safetyDoneClose = document.querySelector('#safety-done-close');
+  const blockedLayer = document.querySelector('#blocked-layer');
+  const blockedListEl = document.querySelector('#blocked-list');
+  const blockedEmpty = document.querySelector('#blocked-empty');
+  const blockedClose = document.querySelector('#blocked-close');
 
   if (!wrap || !bar || !historyBox) return { setRoom() {}, open() {}, close() {}, toggle() {}, destroy() {} };
 
   const me = identity();
+  const safety = { target: null, reason: 'abuse', mode: 'form' };
   const state = {
     room: ROOM_TITLE[room] ? room : 'IREN',
     messages: [],
@@ -186,9 +229,23 @@ export function startChat({ room = 'IREN' } = {}) {
     when.textContent = hhmm(message.t);
     head.append(who, when);
 
+    if (!mine) {
+      const flag = document.createElement('button');
+      flag.type = 'button';
+      flag.className = 'chat-msg-flag';
+      flag.title = '신고·차단';
+      flag.setAttribute('aria-label', (message.n || '이 사용자') + ' 님 메시지 신고·차단');
+      flag.innerHTML = '<span aria-hidden="true">🚩</span>';
+      flag.addEventListener('click', (event) => {
+        event.stopPropagation();
+        openSafety({ id: message.s, name: message.n, text: message.m });
+      });
+      head.append(flag);
+    }
+
     const body = document.createElement('p');
     body.className = 'chat-msg-text';
-    body.textContent = message.m;
+    body.textContent = maskText(message.m);
 
     item.append(head, body);
     return item;
@@ -201,14 +258,31 @@ export function startChat({ room = 'IREN' } = {}) {
   function render(forceScroll = false) {
     const stick = forceScroll || nearBottom();
     log.replaceChildren();
-    if (!state.messages.length) {
+    const visible = state.messages.filter((message) => !isBlocked(message.s, message.n));
+    const hidden = state.messages.length - visible.length;
+    if (hidden > 0) {
+      const note = document.createElement('li');
+      note.className = 'chat-blocked-note';
+      const text = document.createElement('span');
+      text.textContent = '차단한 사용자의 메시지 ' + hidden + '개를 숨겼어요 · ';
+      const manage = document.createElement('button');
+      manage.type = 'button';
+      manage.textContent = '차단 관리';
+      manage.addEventListener('click', openBlocked);
+      note.append(text, manage);
+      log.append(note);
+    }
+    if (!visible.length) {
       const empty = document.createElement('li');
       empty.className = 'chat-empty';
-      empty.textContent = '아직 조용해요. ' + ROOM_TITLE[state.room] + '에 먼저 한마디 남겨 보세요.';
+      empty.textContent = hidden > 0
+        ? '차단한 사용자의 말만 있었어요. 차단을 풀면 다시 보여요.'
+        : '아직 조용해요. ' + ROOM_TITLE[state.room] + '에 먼저 한마디 남겨 보세요.';
       log.append(empty);
     } else {
-      for (const message of state.messages) log.append(node(message));
+      for (const message of visible) log.append(node(message));
     }
+    paintBlockedCount();
     if (stick) log.scrollTop = log.scrollHeight;
   }
 
@@ -235,6 +309,11 @@ export function startChat({ room = 'IREN' } = {}) {
       const firebaseApp = appMod.getApps().length ? appMod.getApp() : appMod.initializeApp(FIREBASE_CONFIG);
       state.db = dbMod.getDatabase(firebaseApp);
       state.ready = true;
+      // 신고는 Firebase(afterbell-reports)로 보낸다 — 실패하면 기기 안에 남는다.
+      setReportSink((report) => state.dbMod.push(
+        state.dbMod.ref(state.db, REPORTS_PATH + '/' + report.room),
+        { by: report.by, bn: report.bn, to: report.to, n: report.n, r: report.r, m: report.m, t: report.t },
+      ));
       dbMod.onValue(dbMod.ref(state.db, '.info/connected'), (snap) => {
         state.connected = snap.val() === true;
         setStateLabel(state.connected ? '실시간' : '다시 연결 중', state.connected ? 'live' : 'pending');
@@ -276,6 +355,7 @@ export function startChat({ room = 'IREN' } = {}) {
       // 머리 위 말풍선·난투가 같은 대화를 함께 본다 — 방금 오간 줄만(처음 접속한 순간에도).
       for (const message of messages) {
         if (!message.t || Date.now() - message.t > 8000) continue;
+        if (isBlocked(message.s, message.n)) continue;
         if (state.bubbled.has(message.key)) continue;
         state.bubbled.add(message.key);
         document.dispatchEvent(new CustomEvent('afterbell:chat', {
@@ -283,7 +363,7 @@ export function startChat({ room = 'IREN' } = {}) {
         }));
       }
       if (state.bubbled.size > 120) state.bubbled.clear();
-      if (appended && known !== '' && newest.s !== me.id) {
+      if (appended && known !== '' && newest.s !== me.id && !isBlocked(newest.s, newest.n)) {
         if (!state.open) {
           state.unread += 1;
           setBadge(state.unread);
@@ -327,9 +407,11 @@ export function startChat({ room = 'IREN' } = {}) {
   }
 
   async function send() {
-    const text = input.value.replace(/\s+/g, ' ').trim();
-    if (!text) return;
-    if (text.length > MAX_LEN) { say('조금 짧게 — ' + MAX_LEN + '자까지 보낼 수 있어요.'); return; }
+    if (!hasConsent()) { openRules(); return; }
+    const raw = input.value.replace(/\s+/g, ' ').trim();
+    if (!raw) return;
+    if (raw.length > MAX_LEN) { say('조금 짧게 — ' + MAX_LEN + '자까지 보낼 수 있어요.'); return; }
+    const text = maskText(raw);
     if (!state.ready || !state.db) { say('아직 연결 중이에요. 잠시만요.'); return; }
     const now = performance.now();
     if (now - state.lastSent < COOLDOWN) { say('조금 천천히 보내 주세요.'); return; }
@@ -342,6 +424,7 @@ export function startChat({ room = 'IREN' } = {}) {
         t: Date.now(),
         s: me.id,
       });
+      if (wasMasked(raw)) say('욕설·링크 같은 표현은 가려서 보냈어요.');
       log.scrollTop = log.scrollHeight;
     } catch (error) {
       input.value = text;
@@ -363,6 +446,7 @@ export function startChat({ room = 'IREN' } = {}) {
   }
 
   function open() {
+    if (!hasConsent()) { openRules(); return; }
     state.open = true;
     state.unread = 0;
     setBadge(0);
@@ -395,6 +479,168 @@ export function startChat({ room = 'IREN' } = {}) {
 
   function togglePanel() {
     if (state.open) close(); else open();
+  }
+
+  /* --- 이용 규칙 동의 (Guideline 1.2) ------------------------------ */
+
+  function paintRules() {
+    if (!rulesList) return;
+    rulesList.replaceChildren();
+    for (const line of RULES.items) {
+      const item = document.createElement('li');
+      item.textContent = line;
+      rulesList.append(item);
+    }
+  }
+
+  function openRules() {
+    if (!rulesLayer) return;
+    paintRules();
+    if (rulesCheck) rulesCheck.checked = false;
+    if (rulesOk) rulesOk.disabled = true;
+    rulesLayer.hidden = false;
+    rulesCheck?.focus({ preventScroll: true });
+  }
+
+  function closeRules() {
+    if (rulesLayer) rulesLayer.hidden = true;
+  }
+
+  function acceptRules() {
+    if (!rulesCheck?.checked) return;
+    giveConsent();
+    closeRules();
+    open();
+  }
+
+  /* --- 신고·차단 시트 ---------------------------------------- */
+
+  function paintReasons() {
+    if (!safetyReasons) return;
+    safetyReasons.replaceChildren();
+    for (const reason of REPORT_REASONS) {
+      const chip = document.createElement('button');
+      chip.type = 'button';
+      chip.className = 'safety-chip';
+      chip.dataset.reason = reason.id;
+      chip.setAttribute('role', 'radio');
+      chip.setAttribute('aria-checked', String(safety.reason === reason.id));
+      chip.textContent = reason.label;
+      chip.addEventListener('click', () => {
+        safety.reason = reason.id;
+        for (const other of safetyReasons.querySelectorAll('.safety-chip')) {
+          other.setAttribute('aria-checked', String(other.dataset.reason === reason.id));
+        }
+      });
+      safetyReasons.append(chip);
+    }
+  }
+
+  function openSafety(target) {
+    if (!safetyLayer) return;
+    safety.target = target || null;
+    safety.mode = 'form';
+    if (safetyTitle) safetyTitle.textContent = '신고 · 차단';
+    if (safetyWho) {
+      safetyWho.textContent = (target?.name || '이 사용자') + ' 님이 보낸 말';
+      safetyWho.hidden = false;
+    }
+    paintReasons();
+    if (safetyDone) safetyDone.hidden = true;
+    if (safetyReasons) safetyReasons.hidden = false;
+    safetyReport?.removeAttribute('hidden');
+    safetyBlock?.removeAttribute('hidden');
+    safetyLayer.hidden = false;
+    safetyReport?.focus({ preventScroll: true });
+  }
+
+  function closeSafety() {
+    if (safetyLayer) safetyLayer.hidden = true;
+    safety.mode = 'form';
+  }
+
+  async function reportCurrent() {
+    const target = safety.target;
+    if (!target) return;
+    const label = REPORT_REASONS.find((reason) => reason.id === safety.reason)?.label || '기타';
+    safetyReport?.setAttribute('disabled', 'true');
+    await submitReport({
+      room: state.room,
+      targetId: target.id,
+      targetName: target.name,
+      reason: safety.reason,
+      text: target.text,
+      reporterId: me.id,
+      reporterName: me.name,
+    });
+    safetyReport?.removeAttribute('disabled');
+    safety.mode = 'done';
+    if (safetyTitle) safetyTitle.textContent = '신고가 접수됐어요';
+    if (safetyWho) {
+      safetyWho.textContent = (target.name || '이 사용자') + ' 님 · ' + label + ' 사유로 운영자에게 전달했어요.';
+    }
+    if (safetyReasons) safetyReasons.hidden = true;
+    safetyReport?.setAttribute('hidden', 'true');
+    if (safetyBlock) safetyBlock.setAttribute('hidden', 'true');
+    if (safetyDone) safetyDone.hidden = false;
+    if (safetyDoneText) safetyDoneText.textContent = '같은 사람의 말이 더 보이지 않게 차단할까요? 차단은 나중에 풀 수 있어요.';
+    document.dispatchEvent(new CustomEvent('afterbell:toast', { detail: { message: '🚩 신고가 접수됐어요' } }));
+  }
+
+  function blockTarget(target) {
+    if (!target) return;
+    blockUser({ id: target.id, name: target.name });
+    closeSafety();
+    render(true);
+    say((target.name || '이 사용자') + ' 님을 차단했어요. 차단 관리는 이력의 🚫에서 풀 수 있어요.');
+    document.dispatchEvent(new CustomEvent('afterbell:toast', { detail: { message: '🚫 ' + (target.name || '이 사용자') + ' 님을 차단했어요' } }));
+  }
+
+  /* --- 차단 관리 -------------------------------------------------- */
+
+  function paintBlockedCount() {
+    const count = blockedEntries().length;
+    if (blockedCount) blockedCount.textContent = count > 9 ? '9+' : String(count);
+    if (blockedButton) {
+      blockedButton.hidden = count === 0;
+      blockedButton.setAttribute('aria-label', '차단 관리 — ' + count + '명 차단 중');
+    }
+  }
+
+  function paintBlockedList() {
+    if (!blockedListEl) return;
+    const entries = blockedEntries();
+    blockedListEl.replaceChildren();
+    if (blockedEmpty) blockedEmpty.hidden = entries.length > 0;
+    for (const entry of entries) {
+      const item = document.createElement('li');
+      const name = document.createElement('b');
+      name.textContent = entry.name || '이름 없는 사용자';
+      const when = document.createElement('em');
+      when.textContent = entry.at ? new Date(entry.at).toLocaleDateString('ko-KR') + ' 차단' : '차단됨';
+      const free = document.createElement('button');
+      free.type = 'button';
+      free.textContent = '해제';
+      free.setAttribute('aria-label', (entry.name || '이 사용자') + ' 님 차단 해제');
+      free.addEventListener('click', () => {
+        unblockUser(entry.id);
+        paintBlockedList();
+        render(true);
+        say((entry.name || '이 사용자') + ' 님의 차단을 풀었어요.');
+      });
+      item.append(name, when, free);
+      blockedListEl.append(item);
+    }
+  }
+
+  function openBlocked() {
+    if (!blockedLayer) return;
+    paintBlockedList();
+    blockedLayer.hidden = false;
+  }
+
+  function closeBlocked() {
+    if (blockedLayer) blockedLayer.hidden = true;
   }
 
   /* --- 방 바꾸기 --- */
@@ -445,9 +691,26 @@ export function startChat({ room = 'IREN' } = {}) {
     document.dispatchEvent(new CustomEvent('afterbell:nick', { detail: { name: next } }));
   });
 
+  // 안전장치 화면 — 규칙 동의 · 신고/차단 · 차단 관리
+  rulesCheck?.addEventListener('change', () => { if (rulesOk) rulesOk.disabled = !rulesCheck.checked; });
+  rulesOk?.addEventListener('click', acceptRules);
+  rulesClose?.addEventListener('click', closeRules);
+  rulesLater?.addEventListener('click', closeRules);
+  safetyClose?.addEventListener('click', closeSafety);
+  safetyReport?.addEventListener('click', reportCurrent);
+  safetyBlock?.addEventListener('click', () => blockTarget(safety.target));
+  safetyDoneBlock?.addEventListener('click', () => blockTarget(safety.target));
+  safetyDoneClose?.addEventListener('click', closeSafety);
+  blockedClose?.addEventListener('click', closeBlocked);
+  rulesButton?.addEventListener('click', openRules);
+  blockedButton?.addEventListener('click', openBlocked);
+  document.addEventListener('afterbell:blockchange', () => {
+    render(true);
+    if (blockedLayer && !blockedLayer.hidden) paintBlockedList();
+  });
+
   // 키보드가 올라오면 채팅 창도 함께 올린다(iOS).
-  const viewport = window.visualViewport;
-  const syncKeyboard = () => {
+  const viewport = window.visualViewport;  const syncKeyboard = () => {
     const inset = viewport ? Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop) : 0;
     app.style.setProperty('--chat-kb', Math.round(inset) + 'px');
   };
@@ -457,6 +720,7 @@ export function startChat({ room = 'IREN' } = {}) {
   paintHead();
   setBadge(0);
   setStateLabel('연결 중', 'pending');
+  paintBlockedCount();
   render(true);
   connect();
 

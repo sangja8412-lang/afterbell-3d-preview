@@ -7,7 +7,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>장마감 대기실 · 부수는 방 3D</title>
-<link rel="stylesheet" href="./style.css?v=20261203e">
+<link rel="stylesheet" href="./style.css?v=20261203f">
 </head>
 <body>
 <main id="app" data-theme="IREN" data-space="break" data-mode="room">
@@ -112,6 +112,8 @@
     <header class="chat-head">
       <strong id="chat-room">아이렌 방</strong>
       <span id="chat-state" class="chat-state">연결 중</span>
+      <button id="chat-rules-btn" class="chat-x chat-mini" type="button" aria-label="채팅 이용 규칙 보기" title="채팅 이용 규칙">ⓘ</button>
+      <button id="chat-blocked-btn" class="chat-x chat-mini" type="button" aria-label="차단 관리" title="차단 관리" hidden>🚫<span id="chat-blocked-count" class="chat-mini-count">0</span></button>
       <button id="chat-history-close" class="chat-x" type="button" aria-label="이력 접기">✕</button>
     </header>
     <ol id="chat-log" class="chat-log" role="log" aria-label="종목방 대화"></ol>
@@ -140,6 +142,63 @@
     <span id="chat-badge" class="chat-badge" hidden></span>
   </button>
 </div>
+
+<!-- 채팅 이용 규칙 동의 (App Store Guideline 1.2 · UGC) -->
+<div id="rules" class="safety-layer" hidden>
+  <section class="safety-card rules-card" role="dialog" aria-modal="true" aria-labelledby="rules-title">
+    <header class="safety-head">
+      <h2 id="rules-title">채팅 이용 규칙</h2>
+      <button id="rules-close" class="chat-x" type="button" aria-label="규칙 닫기">✕</button>
+    </header>
+    <p class="safety-lead">같은 종목방에 있는 사람끼리 나누는 익명 채팅이에요. 아래 규칙을 지켜 주세요.</p>
+    <ul id="rules-list" class="rules-list"></ul>
+    <label class="rules-agree">
+      <input id="rules-check" type="checkbox">
+      <span>위 이용 규칙을 확인했고 동의합니다.</span>
+    </label>
+    <div class="safety-actions">
+      <button id="rules-ok" class="safety-primary" type="button" disabled>동의하고 채팅 시작</button>
+      <button id="rules-later" class="safety-ghost" type="button">나중에</button>
+    </div>
+    <a class="safety-link" href="./privacy.html" target="_blank" rel="noopener">개인정보 처리방침 보기</a>
+  </section>
+</div>
+
+<!-- 신고 · 차단 -->
+<div id="safety-sheet" class="safety-layer" hidden>
+  <section class="safety-card" role="dialog" aria-modal="true" aria-labelledby="safety-title">
+    <header class="safety-head">
+      <h2 id="safety-title">신고 · 차단</h2>
+      <button id="safety-close" class="chat-x" type="button" aria-label="닫기">✕</button>
+    </header>
+    <p id="safety-who" class="safety-who"></p>
+    <div id="safety-reasons" class="safety-reasons" role="radiogroup" aria-label="신고 사유"></div>
+    <div class="safety-actions">
+      <button id="safety-report" class="safety-primary" type="button">신고하기</button>
+      <button id="safety-block" class="safety-danger" type="button">이 사용자 차단</button>
+    </div>
+    <div id="safety-done" class="safety-done" hidden>
+      <p id="safety-done-text"></p>
+      <div class="safety-actions">
+        <button id="safety-done-block" class="safety-danger" type="button">차단하기</button>
+        <button id="safety-done-close" class="safety-ghost" type="button">닫기</button>
+      </div>
+    </div>
+    <p class="safety-note">신고는 운영자에게 전달되고, 차단한 사용자의 메시지·캐릭터·말풍선은 즉시 숨겨져요. 차단은 언제든 풀 수 있어요.</p>
+  </section>
+</div>
+
+<!-- 차단 관리 -->
+<div id="blocked-layer" class="safety-layer" hidden>
+  <section class="safety-card" role="dialog" aria-modal="true" aria-labelledby="blocked-title">
+    <header class="safety-head">
+      <h2 id="blocked-title">차단 관리</h2>
+      <button id="blocked-close" class="chat-x" type="button" aria-label="닫기">✕</button>
+    </header>
+    <p id="blocked-empty" class="safety-lead">아직 차단한 사용자가 없어요. 다른 사람 메시지 옆 🚩를 누르면 신고하거나 차단할 수 있어요.</p>
+    <ul id="blocked-list" class="blocked-list"></ul>
+  </section>
+</div>
 </main>
 <script>
   // 콘솔 에러 수집기 — 모바일 검증에서 에러 0건을 확인하는 데 쓴다.
@@ -152,6 +211,6 @@
   const nativeError = console.error.bind(console);
   console.error = (...args) => { record('console.error', args.join(' ')); nativeError(...args); };
 </script>
-<script type="module" src="./app.js?v=20261203e"></script>
+<script type="module" src="./app.js?v=20261203f"></script>
 </body>
 </html>
