@@ -851,7 +851,7 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
 .chat {
   position: absolute; right: 10px; z-index: 16;
   /* 독 높이는 공간·도구 모드마다 달라진다 — app.js가 --dock-h를 재서 넣어 준다. */
-  bottom: calc(env(safe-area-inset-bottom, 0px) + 10px + var(--dock-h, 141px) + 6px + var(--chat-kb, 0px));
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 10px + var(--dock-h, 141px) + 8px + var(--chat-kb, 0px));
   width: min(292px, calc(100vw - 136px));
   display: flex; flex-direction: column; align-items: stretch; gap: 5px;
   pointer-events: none; transition: bottom .18s ease;

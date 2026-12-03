@@ -436,9 +436,9 @@ export function createCapybara(THREE) {
     chillFan.add(puff);
   }
   chillFan.add(fanHandle, fanGripBand, fanNeck, fanRim, fanCage, fanMotor, fanHub, fanRotor, fanGlow);
-  chillFan.position.set(0.02, -0.3, 0.1);
-  chillFan.rotation.set(-0.24, 0, 0.06);
-  chillFan.scale.setScalar(1.5);
+  chillFan.position.set(0.03, -0.34, 0.14);
+  chillFan.rotation.set(-0.26, 0, 0.08);
+  chillFan.scale.setScalar(1.8);
   chillFan.visible = false;
   arms[1].shoulder.add(chillFan);
 
@@ -901,12 +901,12 @@ export function createCapybara(THREE) {
     arms[1].shoulder.rotation.x = pose.armRx;
     arms[1].shoulder.rotation.z = pose.armRz;
 
-    const sledgeOn = gear === 'hammer' && chargePower > 0.02 && name !== 'drink' && name !== 'offer';
+    const sledgeOn = gear === 'hammer' && chargePower > 0.02 && name !== 'drink' && name !== 'offer' && name !== 'chill';
     if (sledge.visible !== sledgeOn) sledge.visible = sledgeOn;
-    const hammerVisible = gear === 'hammer' && !sledgeOn && name !== 'drink' && name !== 'offer';
+    const hammerVisible = gear === 'hammer' && !sledgeOn && name !== 'drink' && name !== 'offer' && name !== 'chill';
     if (hammer.visible !== hammerVisible) hammer.visible = hammerVisible;
-    blaster.visible = gear === 'blaster' && name !== 'drink' && name !== 'offer';
-    balloonGear.visible = gear === 'balloon' && balloonHeld && name !== 'drink' && name !== 'offer';
+    blaster.visible = gear === 'blaster' && name !== 'drink' && name !== 'offer' && name !== 'chill';
+    balloonGear.visible = gear === 'balloon' && balloonHeld && name !== 'drink' && name !== 'offer' && name !== 'chill';
 
     // 냉풍 선풍기 — 열 식히기 자세일 때만 손에 들고 날개가 빠르게 돈다.
     const wantFan = name === 'chill';

@@ -1630,11 +1630,10 @@ function startChill() {
     try { navigator.vibrate?.([12, 26, 12, 30, 20, 26, 34]); } catch { /* noop */ }
   }
   if (!reducedMotion) {
+    // 서리·플래시는 연출이 끝날 때(2.4초) 같이 걷는다 — 기기 프레임이 느려도 어긋나지 않게.
     appEl.classList.remove('cold-flash');
     void appEl.offsetWidth;
     appEl.classList.add('cold-flash');
-    clearTimeout(startChill.timer);
-    startChill.timer = setTimeout(() => appEl.classList.remove('cold-flash'), 1800);
   }
   emote('후우—!! ❄️', 1300);
 }
@@ -1663,6 +1662,7 @@ function updateChill(dt) {
     emote(CHILL_EMOTES[chill.step].text, 1150);
     chill.step += 1;
   }
+  if (t >= 2.4) appEl.classList.remove('cold-flash');
   if (t >= 2.95) chill.t = -1;
 }
 
@@ -1766,6 +1766,7 @@ function simulate(dt) {
 
   if (activeAction && (stickHeld || Math.hypot(target.x - player.x, target.z - player.z) > 0.06)) {
     // 걷기 시작하면 하던 몸짓은 바로 끝난다(컵을 입에 댄 채 걷지 않도록).
+    if (activeAction.type === 'cool') { chill.t = -1; appEl.classList.remove('cold-flash'); }   // 열 식히기 냉기도 함께 멎는다
     activeAction = undefined;
   }
 
