@@ -53,6 +53,7 @@ function rect(sel) {
   if (!el) return null;
   const r = el.getBoundingClientRect();
   const cs = W().getComputedStyle(el);
+  if (cs.display === 'none') return null;
   return { top: Math.round(r.top), bottom: Math.round(r.bottom), h: Math.round(r.height), w: Math.round(r.width),
            opacity: cs.opacity, visibility: cs.visibility, display: cs.display };
 }
@@ -140,7 +141,7 @@ async function iosTyping() {
   frame.style.height = '510px';          // iOS WKWebView: 키보드가 올라오면 뷰포트 자체가 줄어든다
   kb.style.display = 'block';
   D().querySelector('#chat-input').focus();
-  await new Promise((r) => setTimeout(r, 900));
+  await new Promise((r) => setTimeout(r, 1400));
   const m = metrics();
   show('2. 입력 중 · iOS 뷰포트 축소 (844 → 510)', m, [
     ['data-typing=on', m.typing === 'on'],
@@ -168,7 +169,7 @@ async function safariTyping() {
     lines.push('  visualViewport 패치 실패: ' + e);
   }
   D().querySelector('#chat-input').focus();
-  await new Promise((r) => setTimeout(r, 900));
+  await new Promise((r) => setTimeout(r, 1400));
   const m = metrics();
   show('3. 입력 중 · 사파리 visualViewport만 축소', m, [
     ['키보드 높이 334px만큼 올라감', m.kbInset === '334px'],
