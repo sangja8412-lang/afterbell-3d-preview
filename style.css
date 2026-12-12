@@ -1287,3 +1287,30 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
 
 /* 채팅 창이 열려 있으면 말 걸기 버튼은 비켜 준다 */
 #app[data-chat=open] .npc-talk { display: none; }
+
+/* ---------------------- 채팅 입력 중 (키보드 올라옴) ---------------------- */
+/* 아이폰에서 입력창을 누르면 화면 아래가 키보드로 덮인다. 그동안 하단 독(도구·방 전환·커피/열
+   식히기)과 조이스틱·기 모으기 버튼·안내를 접어 남은 화면을 3D 캐릭터와 머리 위 말풍선에
+   내주고, 채팅 입력바 한 줄만 키보드 바로 위에 얇게 붙인다. 포커스가 풀리면 곧바로 돌아온다. */
+#app[data-typing=on] .dock,
+#app[data-typing=on] .joystick,
+#app[data-typing=on] .charge-pad,
+#app[data-typing=on] .scene-tip,
+#app[data-typing=on] .npc-talk {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity .14s ease, visibility 0s linear .14s;
+}
+#app[data-typing=on] .chat {
+  left: 50%; right: auto;
+  width: min(560px, calc(100vw - 16px));
+  transform: translateX(-50%);
+  /* 키보드는 홈 인디케이터 자리까지 덮으므로 안전영역을 더하지 않는다.
+     --kb-inset은 app.js/chat.js가 잰 "앱 아래 끝 ~ 키보드 위 끝" 거리다(줄어든 뷰포트면 0). */
+  bottom: calc(var(--kb-inset, 0px) + 6px);
+  z-index: 24;
+  transition: none;
+}
+/* 입력 중에는 이력 패널을 펼치지 않는다 — 접혀 있어야 3D 화면이 넓게 남는다. */
+#app[data-typing=on] .chat-history { display: none !important; }

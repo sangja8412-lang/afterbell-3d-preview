@@ -20,7 +20,7 @@ import {
   submitReport,
   unblockUser,
   wasMasked,
-} from './safety.js?v=20261203f';
+} from './safety.js?v=20261212a';
 
 const FIREBASE_CONFIG = {
   apiKey: 'AIzaSyAGpy_dxNeLMh2tUDCT6-sxjhaz32r1hbQ',
@@ -188,6 +188,7 @@ export function startChat({ room = 'IREN' } = {}) {
     unread: 0,
     open: false,
     historyOpen: false,
+    typing: false,
     ready: false,
     connected: false,
     offRoom: null,
@@ -426,6 +427,8 @@ export function startChat({ room = 'IREN' } = {}) {
       });
       if (wasMasked(raw)) say('욕설·링크 같은 표현은 가려서 보냈어요.');
       log.scrollTop = log.scrollHeight;
+      // 보내고 나면 키보드를 내려 접어 두었던 하단 도구·조이스틱을 원래대로 돌려놓는다.
+      input.blur();
     } catch (error) {
       input.value = text;
       say('보내지 못했어요. 연결을 확인하고 다시 눌러 주세요.');
@@ -475,6 +478,8 @@ export function startChat({ room = 'IREN' } = {}) {
     nameForm.hidden = true;
     hint.hidden = true;
     input.blur();
+    nameInput?.blur();
+    setTyping(false);
   }
 
   function togglePanel() {
@@ -662,7 +667,11 @@ export function startChat({ room = 'IREN' } = {}) {
 
   toggle.addEventListener('click', togglePanel);
   closeButton.addEventListener('click', close);
-  historyToggle.addEventListener('click', () => setHistory(!state.historyOpen));
+  historyToggle.addEventListener('click', () => {
+    // 입력 중에 이력을 펼치려면 먼저 키보드를 내린다 — 이력 패널이 3D 화면을 덮지 않게.
+    if (state.typing) input.blur();
+    setHistory(!state.historyOpen);
+  });
   historyClose.addEventListener('click', () => setHistory(false));
   form.addEventListener('submit', (event) => { event.preventDefault(); send(); });
   form.addEventListener('submit', () => { if (state.historyOpen) render(true); });
@@ -709,11 +718,44 @@ export function startChat({ room = 'IREN' } = {}) {
     if (blockedLayer && !blockedLayer.hidden) paintBlockedList();
   });
 
-  // 키보드가 올라오면 채팅 창도 함께 올린다(iOS).
-  const viewport = window.visualViewport;  const syncKeyboard = () => {
-    const inset = viewport ? Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop) : 0;
-    app.style.setProperty('--chat-kb', Math.round(inset) + 'px');
-  };
+  // 키보드가 올라오면 3D 화면을 최대한 남긴다(iOS).
+  // · 입력 중에는 하단 독·조이스틱을 접고 채팅 입력바 한 줄만 키보드 바로 위에 붙인다.
+  // · 재는 값은 "앱(#app) 아래 끝 ~ 키보드 위 끝" 거리다. iOS WKWebView처럼 뷰포트 자체가
+  //   키보드 위로 줄어드는 경우 이 값이 0이라 독 높이(--dock-h)와 겹쳐 아래에 공백이 생기지 않는다.
+  const viewport = window.visualViewport;
+  let keyboardFrame = 0;
+
+  function syncKeyboard() {
+    cancelAnimationFrame(keyboardFrame);
+    keyboardFrame = requestAnimationFrame(() => {
+      const appBottom = app.getBoundingClientRect().bottom;
+      const keyboardTop = viewport ? viewport.offsetTop + viewport.height : window.innerHeight;
+      const inset = Math.max(0, Math.round(appBottom - keyboardTop));
+      app.style.setProperty('--kb-inset', inset + 'px');
+      app.style.setProperty('--chat-kb', inset + 'px');
+    });
+  }
+
+  function setTyping(on) {
+    const next = Boolean(on) && state.open;
+    if (state.typing === next) return;
+    state.typing = next;
+    if (next) {
+      if (state.historyOpen) setHistory(false);
+      app.dataset.typing = 'on';
+    } else {
+      delete app.dataset.typing;
+    }
+    syncKeyboard();
+  }
+
+  const onTypingStart = () => setTyping(true);
+  const onTypingEnd = () => setTyping(false);
+  input.addEventListener('focus', onTypingStart);
+  input.addEventListener('blur', onTypingEnd);
+  nameInput?.addEventListener('focus', onTypingStart);
+  nameInput?.addEventListener('blur', onTypingEnd);
+
   viewport?.addEventListener('resize', syncKeyboard);
   viewport?.addEventListener('scroll', syncKeyboard);
 
@@ -733,6 +775,12 @@ export function startChat({ room = 'IREN' } = {}) {
       if (state.offRoom) { try { state.offRoom(); } catch { /* ignore */ } }
       viewport?.removeEventListener('resize', syncKeyboard);
       viewport?.removeEventListener('scroll', syncKeyboard);
+      input.removeEventListener('focus', onTypingStart);
+      input.removeEventListener('blur', onTypingEnd);
+      nameInput?.removeEventListener('focus', onTypingStart);
+      nameInput?.removeEventListener('blur', onTypingEnd);
+      cancelAnimationFrame(keyboardFrame);
+      delete app.dataset.typing;
     },
   };
 }
