@@ -27,7 +27,7 @@
 <body>
 <div class="phone-wrap" id="wrap">
 <div class="phone" id="phone">
-  <iframe id="app" src="./index.html?room=IREN&qa=1" title="장마감 대기실 390×844"></iframe>
+  <iframe id="app" src="about:blank" title="장마감 대기실 390×844"></iframe>
   <div class="kb" id="kb"><span>iOS 키보드 (334px)</span><b>ㅂㅈㄷㄱㅅ</b></div>
 </div>
 </div>
@@ -42,6 +42,8 @@
 
 <script>
 const frame = document.getElementById('app');
+// 매번 새로 받는다 — GitHub Pages가 HTML을 10분 캐시해서 옛 CSS를 물고 오는 것을 막는다.
+frame.src = './index.html?room=IREN&qa=1&cb=' + Date.now();
 const out = document.getElementById('out');
 const kb = document.getElementById('kb');
 const phone = document.getElementById('phone');
