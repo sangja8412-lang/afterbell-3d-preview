@@ -1300,7 +1300,8 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
-  transition: opacity .14s ease, visibility 0s linear .14s;
+  /* 숨김은 즉시 — 화면 갱신이 느린 순간에도 바로 접힌다. */
+  transition: opacity .14s ease;
 }
 #app[data-typing=on] .chat {
   left: 50%; right: auto;

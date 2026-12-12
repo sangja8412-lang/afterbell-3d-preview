@@ -20,7 +20,7 @@ import {
   submitReport,
   unblockUser,
   wasMasked,
-} from './safety.js?v=20261212a';
+} from './safety.js?v=20261212b';
 
 const FIREBASE_CONFIG = {
   apiKey: 'AIzaSyAGpy_dxNeLMh2tUDCT6-sxjhaz32r1hbQ',

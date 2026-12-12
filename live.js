@@ -9,10 +9,10 @@
  *  - afterbell-hits/{room}/{hitId}        : 때린 사람 → 맞은 사람 한 방
  * ------------------------------------------------------------------ */
 
-import { createCapybara } from './character.js?v=20261212a';
-import { sfx } from './audio.js?v=20261212a';
-import { chatIdentity } from './chat.js?v=20261212a';
-import { blockUser, isBlocked } from './safety.js?v=20261212a';
+import { createCapybara } from './character.js?v=20261212b';
+import { sfx } from './audio.js?v=20261212b';
+import { chatIdentity } from './chat.js?v=20261212b';
+import { blockUser, isBlocked } from './safety.js?v=20261212b';
 
 const FIREBASE_CONFIG = {
   apiKey: 'AIzaSyAGpy_dxNeLMh2tUDCT6-sxjhaz32r1hbQ',
