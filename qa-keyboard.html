@@ -188,7 +188,7 @@ async function restore() {
   frame.style.height = '100%';
   kb.style.display = 'none';
   D().querySelector('#chat-input').blur();
-  await new Promise((r) => setTimeout(r, 700));
+  await new Promise((r) => setTimeout(r, 1200));
   const m = metrics();
   show('4. 포커스 해제 — 원래대로 복원', m, [
     ['data-typing 사라짐', m.typing === ''],
