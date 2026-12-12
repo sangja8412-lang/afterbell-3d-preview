@@ -9,10 +9,10 @@
  *  - afterbell-hits/{room}/{hitId}        : 때린 사람 → 맞은 사람 한 방
  * ------------------------------------------------------------------ */
 
-import { createCapybara } from './character.js?v=20261212e';
-import { sfx } from './audio.js?v=20261212e';
-import { chatIdentity } from './chat.js?v=20261212e';
-import { blockUser, isBlocked } from './safety.js?v=20261212e';
+import { createCapybara } from './character.js?v=20261213a';
+import { sfx } from './audio.js?v=20261213a';
+import { chatIdentity } from './chat.js?v=20261213a';
+import { blockUser, isBlocked } from './safety.js?v=20261213a';
 
 const FIREBASE_CONFIG = {
   apiKey: 'AIzaSyAGpy_dxNeLMh2tUDCT6-sxjhaz32r1hbQ',
@@ -478,7 +478,7 @@ export function startLive(ctx) {
       if (peer.id !== me.id) bubbles.show('join:' + peer.id, {
         name: '',
         text: '👋 ' + peer.name + ' 님이 들어왔어요',
-        getPos: () => ({ x: peer.x, y: 1.4, z: peer.z }),
+        getPos: () => ({ x: peer.x, y: 1.95, z: peer.z }),
         seconds: 2600,
         tone: 'join',
       });
@@ -583,7 +583,7 @@ export function startLive(ctx) {
       bubbles.show('me:attack', {
         name: '',
         text: (state.combo > 1 ? state.combo + '연타! ' : '') + word,
-        getPos: () => ({ x: player.x, y: 2.2, z: player.z }),
+        getPos: () => ({ x: player.x, y: 1.68, z: player.z }),
         seconds: 1200,
         tone: 'attack',
       });
@@ -600,7 +600,7 @@ export function startLive(ctx) {
     bubbles.show(id + ':dmg', {
       name: '',
       text: '-' + damage + ' ' + (tool === 'balloon' ? '💦' : tool === 'blaster' ? '⚡' : '💥'),
-      getPos: () => ({ x: avatar.x, y: 2.15, z: avatar.z }),
+      getPos: () => ({ x: avatar.x, y: 1.95, z: avatar.z }),
       seconds: 1100,
       tone: 'damage',
     });
@@ -793,7 +793,7 @@ export function startLive(ctx) {
       bubbles.show('me', {
         name: '나 · ' + me.name,
         text: detail.m,
-        getPos: () => ({ x: player.x, y: 2.2, z: player.z }),
+        getPos: () => ({ x: player.x, y: 1.68, z: player.z }),
         seconds: BUBBLE_CHAT_MS,
       });
       return;
@@ -803,7 +803,7 @@ export function startLive(ctx) {
       bubbles.show(detail.s, {
         name: detail.n || avatar.name,
         text: detail.m,
-        getPos: () => ({ x: avatar.x, y: 2.15, z: avatar.z }),
+        getPos: () => ({ x: avatar.x, y: 1.95, z: avatar.z }),
         seconds: BUBBLE_CHAT_MS,
       });
     }
@@ -855,7 +855,7 @@ export function startLive(ctx) {
       bubbles.show(key, {
         name,
         text,
-        getPos: () => pos || { x: player.x, y: 1.95, z: player.z },
+        getPos: () => pos || { x: player.x, y: 1.68, z: player.z },
         seconds: BUBBLE_CHAT_MS,
       });
     },

@@ -1,17 +1,17 @@
 // 장마감 대기실 — 두 공간(부수는 방 · 쉬는 공간) 3D 엔진.
 // 화면 스와이프로 시점 회전, 조이스틱·바닥 탭으로 걷기, 망치 모드에서는 손 닿는 물건을 연달아 부순다.
 
-import * as THREE from './vendor/three.module.js?v=20261212e';
-import { createCapybara } from './character.js?v=20261212e';
-import { makeBreakRoom } from './breakroom.js?v=20261212e';
-import { makeRestRoom } from './restroom.js?v=20261212e';
-import { BREAK_THEMES } from './smash.js?v=20261212e';
-import { sfx } from './audio.js?v=20261212e';
-import { TOOLS } from './tools.js?v=20261212e';
-import { createProjectiles } from './tools.js?v=20261212e';
-import { createWalkNpc } from './npc.js?v=20261212e';
-import { startLive } from './live.js?v=20261212e';
-import { createChillFx } from './chill.js?v=20261212e';
+import * as THREE from './vendor/three.module.js?v=20261213a';
+import { createCapybara } from './character.js?v=20261213a';
+import { makeBreakRoom } from './breakroom.js?v=20261213a';
+import { makeRestRoom } from './restroom.js?v=20261213a';
+import { BREAK_THEMES } from './smash.js?v=20261213a';
+import { sfx } from './audio.js?v=20261213a';
+import { TOOLS } from './tools.js?v=20261213a';
+import { createProjectiles } from './tools.js?v=20261213a';
+import { createWalkNpc } from './npc.js?v=20261213a';
+import { startLive } from './live.js?v=20261213a';
+import { createChillFx } from './chill.js?v=20261213a';
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const damp = (current, target, rate, dt) => current + (target - current) * (1 - Math.exp(-rate * dt));
@@ -968,7 +968,7 @@ function applyRemoteHit(payload = {}) {
   live?.bubbles.show('me:hurt', {
     name: '',
     text: payload.emote || '으악!',
-    getPos: () => ({ x: player.x, y: 2.22, z: player.z }),
+    getPos: () => ({ x: player.x, y: 1.70, z: player.z }),
     seconds: 2400,
     tone: 'hurt',
   });
@@ -1695,7 +1695,7 @@ function emote(text, ms = 1100) {
   live?.bubbles.show('me:cool', {
     name: '',
     text,
-    getPos: () => ({ x: player.x, y: 2.32, z: player.z }),
+    getPos: () => ({ x: player.x, y: 1.80, z: player.z }),
     seconds: ms,
     tone: 'cool',
   });
@@ -2008,7 +2008,7 @@ window.__afterbellDebug = {
   hammerOn: () => combat.on,
   setHammer,
   setTool,
-  v: '20261212e',
+  v: '20261213a',
   getTool: () => combat.tool,
   setToolMode,
   setPlayer: (x, z) => {
@@ -2331,7 +2331,7 @@ window.__afterbellDebug = {
   bubbleShow: (key, name, text) => live?.bubbles.show(key, {
     name,
     text,
-    getPos: () => ({ x: player.x, y: 1.95, z: player.z }),
+    getPos: () => ({ x: player.x, y: 1.68, z: player.z }),
     seconds: 5600,
   }),
   bubbleCount: () => document.querySelectorAll('#bubbles .speech.alive').length,

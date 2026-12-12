@@ -371,7 +371,7 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
   color: #ffe6d4;
   box-shadow: 0 0 10px rgba(255, 140, 90, .22);
 }
-#app[data-charging=on] .tools button[data-tool=hammer] {
+#app[data-charging=on] .tools button[aria-pressed=true] {
   background: linear-gradient(180deg, #ffb066, #e2542b);
   border-color: #ffd2b0; color: #2a1206;
 }
