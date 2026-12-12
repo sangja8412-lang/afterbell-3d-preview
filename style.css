@@ -206,10 +206,11 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
 }
 
 /* ----------------------------- 기 모으기 버튼 ----------------------------- */
-/* 오른쪽 아래 — 조이스틱과 짝을 이루는 둥근 버튼. 채팅 버튼 바로 위에 앉아 서로 겹치지 않는다. */
+/* 오른쪽 아래 — 조이스틱과 짝을 이루는 둥근 버튼. 채팅 입력줄 바로 위에 앉아 서로 겹치지 않는다.
+   채팅 입력줄은 평소에도 열려 있으므로(독 위 한 줄) 그 높이(38px)까지 더해 위로 올린다. */
 .charge-pad {
   position: absolute; right: 14px;
-  bottom: calc(env(safe-area-inset-bottom, 0px) + 256px + var(--chat-kb, 0px));
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 10px + var(--dock-h, 141px) + 8px + 38px + 12px + var(--chat-kb, 0px));
   width: 96px; height: 96px; z-index: 15;
   --charge-color: #ffcf7a;
   display: grid; place-items: center;
@@ -218,7 +219,6 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
 }
 .charge-pad[hidden] { display: none !important; }
 #app[data-space=rest] .charge-pad { display: none !important; }
-#app[data-chat=open] .charge-pad { opacity: 0; pointer-events: none; }
 
 .charge-btn {
   position: relative; width: 92px; height: 92px; border-radius: 50%;
@@ -829,7 +829,7 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
 @media (max-height: 700px) {
   .joystick { width: 92px; height: 92px; bottom: calc(env(safe-area-inset-bottom, 0px) + 124px); }
   #app[data-mode=hammer] .joystick { bottom: calc(env(safe-area-inset-bottom, 0px) + 178px); }
-  .charge-pad { width: 86px; height: 86px; bottom: calc(env(safe-area-inset-bottom, 0px) + 240px + var(--chat-kb, 0px)); }
+  .charge-pad { width: 86px; height: 86px; bottom: calc(env(safe-area-inset-bottom, 0px) + 8px + var(--dock-h, 120px) + 8px + 38px + 10px + var(--chat-kb, 0px)); }
   .charge-btn { width: 82px; height: 82px; }
   .charge-icon { font-size: 24px; }
   .tools button { height: 28px; font-size: 9.5px; }

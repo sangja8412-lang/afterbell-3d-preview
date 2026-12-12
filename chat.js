@@ -20,7 +20,7 @@ import {
   submitReport,
   unblockUser,
   wasMasked,
-} from './safety.js?v=20261212c';
+} from './safety.js?v=20261212e';
 
 const FIREBASE_CONFIG = {
   apiKey: 'AIzaSyAGpy_dxNeLMh2tUDCT6-sxjhaz32r1hbQ',
@@ -718,14 +718,20 @@ export function startChat({ room = 'IREN' } = {}) {
     if (blockedLayer && !blockedLayer.hidden) paintBlockedList();
   });
 
-  // 키보드가 올라와도 앱이 화면 위로 밀려 나가지 않게 한다(iOS·사파리).
+  // 키보드가 올라와도 앱이 화면 위로 밀려 나가지 않게 한다(iOS 앱·사파리).
   // · iOS WKWebView는 웹뷰 높이를 줄이는 대신 문서 전체를 키보드 위로 밀어 올려서
   //   상단 방 전환 바·캐릭터 머리·머리 위 말풍선이 화면 밖으로 잘려 나갔다(IMG_0756).
-  // · 그래서 어떤 경우든 #app을 지금 보이는 영역(window.visualViewport의 offsetTop~height)에
-  //   딱 맞춘다. 앱이 보이는 영역에 맞으면 키보드 겹침값(--kb-inset)은 0이 되고, 입력바는
-  //   앱 아래 끝에서 6px 위 = 키보드 바로 위에 앉는다(독 높이 --dock-h를 중복 가산하지 않는다).
+  // · 아이폰 앱(Capacitor Keyboard resize:native)에서는 네이티브가 이미 웹뷰 틀을 키보드 바로
+  //   위까지 줄여 준다. 그래서 앱 안에서는 visualViewport 값을 쓰지 않고 웹뷰 높이(window.innerHeight)만
+  //   따른다 — 여기에 키보드 높이를 또 빼면 입력바가 화면 한가운데로 떠오른다(IMG_0758).
+  //   웹뷰 높이에 맞추면 --kb-inset은 0이고 입력바는 앱 아래 끝 6px = 키보드 바로 위에 앉는다.
+  // · 사파리 같은 일반 모바일 웹에서는 지금 보이는 영역(visualViewport의 offsetTop~height)에
+  //   #app을 맞춰 화면 밀림을 막고, 겹침값이 남을 때만 --kb-inset으로 더한다.
   // · 평상시(키보드 없음)에는 인라인 스타일을 지워 CSS(top:0, height:100dvh)로 돌린다.
   const viewport = window.visualViewport;
+  // iOS 앱(Capacitor Keyboard 플러그인) — 있으면 네이티브가 웹뷰 틀을 줄여 준다.
+  const nativeKeys = window.Capacitor?.Plugins?.Keyboard;
+  const nativeApp = Boolean(nativeKeys);
   let keyboardFrame = 0;
   let tallestView = Math.round(window.innerHeight) || 0;
   let nativeKeyboard = 0; // iOS 앱(Capacitor)이 알려 주는 키보드 높이
@@ -736,6 +742,27 @@ export function startChat({ room = 'IREN' } = {}) {
     // 문서(웹뷰 스크롤)가 키보드 위로 밀려 올라갔으면 먼저 제자리로 되돌린다.
     if (window.scrollY || document.scrollingElement?.scrollTop) window.scrollTo(0, 0);
 
+    // ① 아이폰 앱 — 웹뷰 틀이 이미 키보드 위까지 줄어 있다. 그 높이를 그대로 쓴다(중복 축소 금지).
+    if (nativeApp) {
+      const shrunk = innerH < tallestView - 40; // 웹뷰 틀이 실제로 줄었나
+      const kb = shrunk ? 0 : Math.min(nativeKeyboard, Math.max(0, innerH - 220));
+      if (!shrunk && kb <= 0) {
+        // 키보드 없음 — CSS(top:0·height:100dvh)로 돌린다.
+        app.style.top = '';
+        app.style.height = '';
+        app.style.bottom = '';
+      } else {
+        // 줄어든 웹뷰 높이 그대로. (플러그인이 틀을 못 줄인 경우에만 키보드 높이만큼 우리가 줄인다.)
+        app.style.top = '0px';
+        app.style.height = (innerH - kb) + 'px';
+        app.style.bottom = 'auto';
+      }
+      app.style.setProperty('--kb-inset', '0px');
+      app.style.setProperty('--chat-kb', '0px');
+      return;
+    }
+
+    // ② 일반 모바일 웹(사파리 등) — 보이는 영역에 앱을 맞춘다.
     let top = 0;
     let height = innerH;
     if (viewport) {
@@ -750,10 +777,6 @@ export function startChat({ room = 'IREN' } = {}) {
         top = offset;
         height = Math.max(220, innerH - offset);
       }
-    }
-    // 웹뷰 틀은 아직 그대로인데 키보드 높이만 알려진 경우(iOS 앱) — 그만큼 줄인다.
-    if (nativeKeyboard > 0 && innerH > tallestView - 40) {
-      height = Math.min(height, Math.max(220, innerH - nativeKeyboard));
     }
 
     const fit = top > 0 || height < innerH;
@@ -800,14 +823,15 @@ export function startChat({ room = 'IREN' } = {}) {
   window.addEventListener('resize', syncKeyboard);
   window.addEventListener('orientationchange', syncKeyboard);
 
-  // iOS 앱(Capacitor Keyboard 플러그인) — 키보드 높이를 직접 받아 두고, 폼 보조 바(^ v ✓)를 끈다.
-  const nativeKeys = window.Capacitor?.Plugins?.Keyboard;
+  // iOS 앱(Capacitor Keyboard 플러그인) — 키보드 높이를 받아 두고, 폼 보조 바(^ v ✓)를 끈다.
+  // (앱에서는 웹뷰 틀이 키보드 위까지 줄어들므로 이 높이는 틀이 안 줄었을 때만 쓴다.)
   if (nativeKeys) {
     nativeKeys.addListener?.('keyboardWillShow', (info) => {
       nativeKeyboard = Math.round(Number(info?.keyboardHeight) || 0);
       syncKeyboard();
       setTimeout(syncKeyboard, 300);
     });
+    nativeKeys.addListener?.('keyboardDidShow', () => syncKeyboard());
     nativeKeys.addListener?.('keyboardWillHide', () => {
       nativeKeyboard = 0;
       syncKeyboard();
