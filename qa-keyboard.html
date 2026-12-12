@@ -7,7 +7,6 @@
   body { margin: 0; background: #0b0f12; color: #cfe3e6; font: 13px/1.45 system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif; display: flex; gap: 16px; padding: 14px; }
   .phone { position: relative; width: 390px; height: 844px; flex: 0 0 auto; overflow: hidden; border-radius: 8px; box-shadow: 0 0 0 1px #2b3a40, 0 16px 40px #0009; background: #000; transform-origin: top left; }
   .phone-wrap { flex: 0 0 auto; }
-  .phone-wrap::after { content: ''; display: block; }
   .phone iframe { width: 100%; height: 100%; border: 0; display: block; background: #000; }
   /* 진짜 키보드 대신 — 키보드가 덮는 자리를 보여 주는 판 */
   .kb { position: absolute; left: 0; right: 0; bottom: 0; height: 334px; display: none; z-index: 6;
@@ -15,13 +14,11 @@
         border-top: 1px solid #2c3a44; color: #7f97a2; font-size: 11px; padding-top: 10px; text-align: center; }
   .kb b { display: block; font-size: 26px; letter-spacing: 2px; color: #5d7580; margin-top: 26px; }
   .kb span { position: absolute; left: 14px; top: 8px; font-weight: 700; color: #93b0bb; }
-  .panel { min-width: 300px; max-width: 460px; display: flex; flex-direction: column; gap: 8px; }
+  .panel { min-width: 320px; max-width: 470px; display: flex; flex-direction: column; gap: 8px; }
   button { font: inherit; font-weight: 700; padding: 9px 11px; border-radius: 9px; border: 1px solid #35505c; background: #12242c; color: #dff3f6; cursor: pointer; text-align: left; }
   button:hover { background: #1a3340; }
   #out { margin: 0; white-space: pre-wrap; font: 11px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
-         background: #07151b; border: 1px solid #223640; border-radius: 9px; padding: 9px; max-height: 560px; overflow: auto; }
-  .pass { color: #7fe6a6; }
-  .fail { color: #ff9a8a; }
+         background: #07151b; border: 1px solid #223640; border-radius: 9px; padding: 9px; max-height: 540px; overflow: auto; }
 </style>
 </head>
 <body>
@@ -34,9 +31,10 @@
 
 <div class="panel">
   <button id="b-normal" type="button">1. 평상시 — 채팅바 열고 키보드 없음</button>
-  <button id="b-ios" type="button">2. 입력 중 · iOS (뷰포트가 키보드 위로 줄어듦)</button>
+  <button id="b-ios" type="button">2. 입력 중 · iOS (웹뷰가 키보드 위로 줄어듦)</button>
   <button id="b-safari" type="button">3. 입력 중 · 사파리 (visualViewport만 줄어듦)</button>
-  <button id="b-restore" type="button">4. 포커스 해제 — 원래대로</button>
+  <button id="b-push" type="button">4. 입력 중 · iOS 화면 밀림 (IMG_0756 — 문서가 위로 334px 밀림)</button>
+  <button id="b-restore" type="button">5. 포커스 해제 — 원래대로</button>
   <pre id="out">앱을 여는 중…</pre>
 </div>
 
@@ -60,24 +58,51 @@ function rect(sel) {
            opacity: cs.opacity, visibility: cs.visibility, display: cs.display };
 }
 
+// 캐릭터 머리(3D → 화면 좌표)
+function headPoint() {
+  const w = W();
+  const db = w.__afterbellDebug;
+  if (!db) return null;
+  const cam = db.cameraObject();
+  cam.updateMatrixWorld(true);
+  const canvas = D().querySelector('#room-view');
+  const cr = canvas.getBoundingClientRect();
+  const v = new db.THREE.Vector3(db.player.x, 1.72, db.player.z).project(cam);
+  return { x: Math.round(cr.left + (v.x * 0.5 + 0.5) * cr.width),
+           y: Math.round(cr.top + (-v.y * 0.5 + 0.5) * cr.height), inFront: v.z < 1 };
+}
+
+function showBubble() {
+  const w = W();
+  if (w.__afterbellDebug?.bubbleShow) w.__afterbellDebug.bubbleShow('qa-head', '존버맨', '오늘도 버텼다');
+}
+
 function metrics() {
   const app = D().querySelector('#app');
   const cs = W().getComputedStyle(app);
+  const r = app.getBoundingClientRect();
   return {
-    frameH: Math.round(frame.getBoundingClientRect().height),
-    vh: W().innerHeight,
-    appBottom: Math.round(app.getBoundingClientRect().bottom),
+    innerH: W().innerHeight,
+    vvH: Math.round(W().visualViewport.height),
+    vvTop: Math.round(W().visualViewport.offsetTop),
+    appTop: Math.round(r.top),
+    appBottom: Math.round(r.bottom),
+    appH: Math.round(r.height),
+    appInlineTop: app.style.top || '',
+    appInlineHeight: app.style.height || '',
     typing: app.dataset.typing || '',
     kbInset: cs.getPropertyValue('--kb-inset').trim(),
     dockH: cs.getPropertyValue('--dock-h').trim(),
     dock: rect('.dock'),
     joystick: rect('.joystick'),
     charge: rect('.charge-pad'),
+    hudTop: rect('.hud-top'),
+    tabs: rect('.tabs'),
     bar: rect('#chat-bar'),
     chat: rect('#chat'),
     history: rect('#chat-history'),
-    canvas: rect('#room-view'),
-    hint: rect('#chat-hint'),
+    head: headPoint(),
+    bubble: rect('#bubbles .speech.alive'),
     errors: (W().__afterbellErrors || []).slice(),
   };
 }
@@ -88,12 +113,24 @@ function show(title, m, checks) {
   lines.push('── ' + title + ' ──');
   for (const [k, v] of Object.entries(m)) {
     if (k === 'errors') continue;
-    lines.push('  ' + k.padEnd(10) + ' ' + JSON.stringify(v));
+    lines.push('  ' + k.padEnd(15) + ' ' + JSON.stringify(v));
   }
-  lines.push('  errors     ' + JSON.stringify(m.errors));
+  lines.push('  errors          ' + JSON.stringify(m.errors));
   for (const [name, pass] of checks) lines.push((pass ? '  PASS ' : '  FAIL ') + name);
-  out.textContent = lines.slice(-60).join('\n');
+  out.textContent = lines.slice(-80).join('\n');
   out.scrollTop = out.scrollHeight;
+}
+
+function within(m) {
+  const top = m.appTop, bottom = m.appBottom;
+  const inside = (r) => r && r.top >= top - 1 && r.bottom <= bottom + 1;
+  return {
+    hud: inside(m.hudTop),
+    tabs: inside(m.tabs),
+    bar: inside(m.bar),
+    head: m.head && m.head.inFront && m.head.y >= top && m.head.y <= bottom,
+    bubble: inside(m.bubble),
+  };
 }
 
 function waitFrames() {
@@ -123,15 +160,39 @@ async function openChat() {
   await new Promise((r) => setTimeout(r, 500));
 }
 
+function clearSim() {
+  const w = W();
+  try {
+    delete w.visualViewport.height;
+    delete w.visualViewport.offsetTop;
+    w.visualViewport.dispatchEvent(new w.Event('resize'));
+  } catch (e) { /* ignore */ }
+  D().documentElement.style.transform = '';
+  D().documentElement.style.transformOrigin = '';
+  frame.style.height = '100%';
+  kb.style.display = 'none';
+}
+
+function patchVV(height, offsetTop) {
+  const w = W();
+  Object.defineProperty(w.visualViewport, 'height', { configurable: true, get: () => height });
+  Object.defineProperty(w.visualViewport, 'offsetTop', { configurable: true, get: () => offsetTop });
+  w.visualViewport.dispatchEvent(new w.Event('resize'));
+  w.visualViewport.dispatchEvent(new w.Event('scroll'));
+}
+
 async function normal() {
   await openChat();
-  kb.style.display = 'none';
-  frame.style.height = '100%';
+  clearSim();
   D().querySelector('#chat-input').blur();
   await new Promise((r) => setTimeout(r, 500));
+  showBubble();
+  await new Promise((r) => setTimeout(r, 400));
   const m = metrics();
   show('1. 평상시 (채팅바 열림 · 키보드 없음)', m, [
     ['data-typing 없음', m.typing === ''],
+    ['앱이 화면 전체(top 0 · 844)', m.appTop === 0 && m.appH === 844],
+    ['인라인 top/height 없음(CSS 복원)', m.appInlineTop === '' && m.appInlineHeight === ''],
     ['독 보임', m.dock && m.dock.visibility === 'visible' && Number(m.dock.opacity) > 0.9],
     ['조이스틱 보임', m.joystick && Number(m.joystick.opacity) > 0.9],
     ['입력바가 독 위에', m.bar && m.dock && m.bar.bottom <= m.dock.top + 2],
@@ -140,72 +201,100 @@ async function normal() {
 
 async function iosTyping() {
   await openChat();
-  frame.style.height = '510px';          // iOS WKWebView: 키보드가 올라오면 뷰포트 자체가 줄어든다
+  clearSim();
+  frame.style.height = '510px';          // iOS WKWebView: 키보드가 올라오면 웹뷰 높이가 줄어든다
   kb.style.display = 'block';
   D().querySelector('#chat-input').focus();
   await new Promise((r) => setTimeout(r, 1400));
+  showBubble();
+  await new Promise((r) => setTimeout(r, 400));
   const m = metrics();
-  show('2. 입력 중 · iOS 뷰포트 축소 (844 → 510)', m, [
+  const v = within(m);
+  show('2. 입력 중 · iOS 웹뷰 축소 (844 → 510)', m, [
     ['data-typing=on', m.typing === 'on'],
+    ['앱이 줄어든 뷰포트(510)에 맞음', m.appH === 510],
     ['키보드 겹침값 0 — 독 높이 중복 가산 없음', m.kbInset === '0px'],
     ['독 숨김', m.dock && (m.dock.visibility === 'hidden' || Number(m.dock.opacity) < 0.05)],
     ['조이스틱 숨김', m.joystick && (m.joystick.visibility === 'hidden' || Number(m.joystick.opacity) < 0.05)],
     ['기 모으기 버튼 숨김', !m.charge || m.charge.visibility === 'hidden' || Number(m.charge.opacity) < 0.05],
-    ['입력바가 키보드 바로 위 (0~8px)', m.bar && (m.vh - m.bar.bottom) >= 0 && (m.vh - m.bar.bottom) <= 8],
+    ['입력바가 키보드 바로 위 (0~8px)', m.bar && (m.appBottom - m.bar.bottom) >= 0 && (m.appBottom - m.bar.bottom) <= 8],
     ['입력바 한 줄 (46px 이하)', m.bar && m.bar.h <= 46],
     ['이력 패널 접힘', !m.history],
+    ['상단 방 바·탭 보임', v.hud && v.tabs],
+    ['캐릭터 머리 보임', v.head],
+    ['머리 위 말풍선 보임', v.bubble],
   ]);
 }
 
 async function safariTyping() {
   await openChat();
-  frame.style.height = '100%';
+  clearSim();
   kb.style.display = 'block';
-  const w = W();
-  w.__qaOrigVV = { height: Object.getOwnPropertyDescriptor(w.visualViewport, 'height') };
-  try {
-    Object.defineProperty(w.visualViewport, 'height', { configurable: true, get: () => 510 });
-    Object.defineProperty(w.visualViewport, 'offsetTop', { configurable: true, get: () => 0 });
-    w.visualViewport.dispatchEvent(new w.Event('resize'));
-  } catch (e) {
-    lines.push('  visualViewport 패치 실패: ' + e);
-  }
+  patchVV(510, 0);
   D().querySelector('#chat-input').focus();
   await new Promise((r) => setTimeout(r, 1400));
+  showBubble();
+  await new Promise((r) => setTimeout(r, 400));
   const m = metrics();
+  const v = within(m);
   show('3. 입력 중 · 사파리 visualViewport만 축소', m, [
-    ['키보드 높이 334px만큼 올라감', m.kbInset === '334px'],
-    ['입력바가 키보드 바로 위 (0~8px)', m.bar && Math.abs((m.vh - 334) - m.bar.bottom) <= 8],
+    ['앱 높이를 보이는 영역(510)에 맞춤', m.appH === 510],
+    ['입력바가 키보드 바로 위', m.bar && Math.abs((m.innerH - 334) - m.bar.bottom) <= 8],
     ['독·조이스틱 숨김', (!m.dock || m.dock.visibility === 'hidden') && (!m.joystick || m.joystick.visibility === 'hidden')],
+    ['상단 방 바·탭·머리·말풍선 보임', v.hud && v.tabs && v.head && v.bubble],
+  ]);
+}
+
+// iOS가 웹뷰 문서를 위로 334px 밀어 올린 상태(IMG_0756). 문서에 translateY(-334px)를 걸고,
+// 보이는 띠를 334~844로 알려 준다. 앱이 그 띠에 다시 앉으면 화면에는 0~510으로 보인다.
+async function pushTyping() {
+  await openChat();
+  clearSim();
+  kb.style.display = 'block';
+  const d = D();
+  d.documentElement.style.transformOrigin = '0 0';
+  d.documentElement.style.transform = 'translateY(-334px)';
+  patchVV(510, 334);
+  d.querySelector('#chat-input').focus();
+  await new Promise((r) => setTimeout(r, 1400));
+  showBubble();
+  await new Promise((r) => setTimeout(r, 400));
+  const m = metrics();
+  const v = within(m);
+  show('4. 입력 중 · iOS 화면 밀림 (문서 -334px · 보이는 띠 334~844)', m, [
+    ['data-typing=on', m.typing === 'on'],
+    ['앱을 보이는 띠에 앉힘 (page top 334px)', m.appInlineTop === '334px'],
+    ['앱 높이 510', m.appH === 510],
+    ['화면 좌표 0~510 — 위로 잘리지 않음', m.appTop === 0 && m.appBottom === 510],
+    ['키보드 겹침값 0', m.kbInset === '0px'],
+    ['상단 방 바·탭 보임', v.hud && v.tabs],
+    ['캐릭터 머리 보임', v.head],
+    ['머리 위 말풍선 보임', v.bubble],
+    ['입력바가 키보드 바로 위 (504 부근)', m.bar && Math.abs(m.bar.bottom - 504) <= 6],
   ]);
 }
 
 async function restore() {
-  const w = W();
-  try {
-    delete w.visualViewport.height;
-    delete w.visualViewport.offsetTop;
-    w.visualViewport.dispatchEvent(new w.Event('resize'));
-  } catch (e) { /* ignore */ }
-  frame.style.height = '100%';
-  kb.style.display = 'none';
+  clearSim();
   D().querySelector('#chat-input').blur();
   await new Promise((r) => setTimeout(r, 1200));
   const m = metrics();
-  show('4. 포커스 해제 — 원래대로 복원', m, [
+  show('5. 포커스 해제 — 원래대로 복원', m, [
     ['data-typing 사라짐', m.typing === ''],
+    ['앱이 다시 화면 전체(0 · 844)', m.appTop === 0 && m.appH === 844 && m.appInlineTop === ''],
     ['독 다시 보임', m.dock && m.dock.visibility === 'visible' && Number(m.dock.opacity) > 0.9],
     ['조이스틱 다시 보임', m.joystick && Number(m.joystick.opacity) > 0.9],
-    ['키보드 겹침값 0', m.kbInset === '0px' || m.kbInset === ''],
     ['입력바가 다시 독 위에', m.bar && m.dock && m.bar.bottom <= m.dock.top + 2],
     ['콘솔 에러 0건', m.errors.length === 0],
   ]);
 }
 
-document.getElementById('b-normal').onclick = () => normal().catch((e) => { out.textContent += '\n오류: ' + e; });
-document.getElementById('b-ios').onclick = () => iosTyping().catch((e) => { out.textContent += '\n오류: ' + e; });
-document.getElementById('b-safari').onclick = () => safariTyping().catch((e) => { out.textContent += '\n오류: ' + e; });
-document.getElementById('b-restore').onclick = () => restore().catch((e) => { out.textContent += '\n오류: ' + e; });
+const run = (fn) => () => fn().catch((e) => { out.textContent += '\n오류: ' + e; });
+document.getElementById('b-normal').onclick = run(normal);
+document.getElementById('b-ios').onclick = run(iosTyping);
+document.getElementById('b-safari').onclick = run(safariTyping);
+document.getElementById('b-push').onclick = run(pushTyping);
+document.getElementById('b-restore').onclick = run(restore);
 
 waitFrames().then((ready) => {
   out.textContent = ready ? '앱 준비 완료 — 1번을 누르세요.' : '3D 장면이 늦게 떠요(계속 진행 가능).';

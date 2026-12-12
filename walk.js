@@ -1,17 +1,17 @@
 // 장마감 대기실 — 두 공간(부수는 방 · 쉬는 공간) 3D 엔진.
 // 화면 스와이프로 시점 회전, 조이스틱·바닥 탭으로 걷기, 망치 모드에서는 손 닿는 물건을 연달아 부순다.
 
-import * as THREE from './vendor/three.module.js?v=20261212b';
-import { createCapybara } from './character.js?v=20261212b';
-import { makeBreakRoom } from './breakroom.js?v=20261212b';
-import { makeRestRoom } from './restroom.js?v=20261212b';
-import { BREAK_THEMES } from './smash.js?v=20261212b';
-import { sfx } from './audio.js?v=20261212b';
-import { TOOLS } from './tools.js?v=20261212b';
-import { createProjectiles } from './tools.js?v=20261212b';
-import { createWalkNpc } from './npc.js?v=20261212b';
-import { startLive } from './live.js?v=20261212b';
-import { createChillFx } from './chill.js?v=20261212b';
+import * as THREE from './vendor/three.module.js?v=20261212c';
+import { createCapybara } from './character.js?v=20261212c';
+import { makeBreakRoom } from './breakroom.js?v=20261212c';
+import { makeRestRoom } from './restroom.js?v=20261212c';
+import { BREAK_THEMES } from './smash.js?v=20261212c';
+import { sfx } from './audio.js?v=20261212c';
+import { TOOLS } from './tools.js?v=20261212c';
+import { createProjectiles } from './tools.js?v=20261212c';
+import { createWalkNpc } from './npc.js?v=20261212c';
+import { startLive } from './live.js?v=20261212c';
+import { createChillFx } from './chill.js?v=20261212c';
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const damp = (current, target, rate, dt) => current + (target - current) * (1 - Math.exp(-rate * dt));
@@ -2008,7 +2008,7 @@ window.__afterbellDebug = {
   hammerOn: () => combat.on,
   setHammer,
   setTool,
-  v: '20261212b',
+  v: '20261212c',
   getTool: () => combat.tool,
   setToolMode,
   setPlayer: (x, z) => {

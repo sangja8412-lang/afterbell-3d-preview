@@ -9,10 +9,10 @@
  *  - afterbell-hits/{room}/{hitId}        : 때린 사람 → 맞은 사람 한 방
  * ------------------------------------------------------------------ */
 
-import { createCapybara } from './character.js?v=20261212b';
-import { sfx } from './audio.js?v=20261212b';
-import { chatIdentity } from './chat.js?v=20261212b';
-import { blockUser, isBlocked } from './safety.js?v=20261212b';
+import { createCapybara } from './character.js?v=20261212c';
+import { sfx } from './audio.js?v=20261212c';
+import { chatIdentity } from './chat.js?v=20261212c';
+import { blockUser, isBlocked } from './safety.js?v=20261212c';
 
 const FIREBASE_CONFIG = {
   apiKey: 'AIzaSyAGpy_dxNeLMh2tUDCT6-sxjhaz32r1hbQ',
@@ -204,8 +204,10 @@ function createBubbles(THREE, camera) {
 
   function update() {
     if (!layer) return;
-    const width = innerWidth;
-    const height = innerHeight;
+    // 투영 기준은 화면(innerHeight)이 아니라 말풍선 레이어 자신의 크기다.
+    // 키보드가 올라와 #app이 줄거나 위로 밀리면 레이어도 같이 따라간다.
+    const width = layer.clientWidth || innerWidth;
+    const height = layer.clientHeight || innerHeight;
     for (const [key, item] of items) {
       const age = now() - (item.born || 0);
       const left = (item.until || 0) - now();
@@ -226,7 +228,9 @@ function createBubbles(THREE, camera) {
       if (behind) { x = width - x; y = height - 20; }
       const marginX = Math.min(140, width * 0.34);
       const clampedX = clamp(x, marginX, width - marginX);
-      const clampedY = clamp(y, 92, height - 96);
+      // 위쪽은 상단 HUD(방 전환 바)를 피해 — 화면이 아주 짧아질 때만 여백을 더 줄인다.
+      const topGap = Math.min(92, Math.max(48, height - 120));
+      const clampedY = clamp(y, topGap, Math.max(topGap + 20, height - 96));
       const edge = clampedX !== x || clampedY !== y || behind;
       const dist = pos.distance ? pos.distance(camera.position) : camera.position.distanceTo(new THREE.Vector3(pos.x, 1.9, pos.z));
       const scale = clamp(1.16 - dist * 0.035, 0.78, 1.08) * (edge ? 0.92 : 1);

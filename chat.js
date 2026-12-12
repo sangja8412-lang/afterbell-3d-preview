@@ -20,7 +20,7 @@ import {
   submitReport,
   unblockUser,
   wasMasked,
-} from './safety.js?v=20261212b';
+} from './safety.js?v=20261212c';
 
 const FIREBASE_CONFIG = {
   apiKey: 'AIzaSyAGpy_dxNeLMh2tUDCT6-sxjhaz32r1hbQ',
@@ -718,22 +718,59 @@ export function startChat({ room = 'IREN' } = {}) {
     if (blockedLayer && !blockedLayer.hidden) paintBlockedList();
   });
 
-  // 키보드가 올라오면 3D 화면을 최대한 남긴다(iOS).
-  // · 입력 중에는 하단 독·조이스틱을 접고 채팅 입력바 한 줄만 키보드 바로 위에 붙인다.
-  // · 재는 값은 "앱(#app) 아래 끝 ~ 키보드 위 끝" 거리다. iOS WKWebView처럼 뷰포트 자체가
-  //   키보드 위로 줄어드는 경우 이 값이 0이라 독 높이(--dock-h)와 겹쳐 아래에 공백이 생기지 않는다.
+  // 키보드가 올라와도 앱이 화면 위로 밀려 나가지 않게 한다(iOS·사파리).
+  // · iOS WKWebView는 웹뷰 높이를 줄이는 대신 문서 전체를 키보드 위로 밀어 올려서
+  //   상단 방 전환 바·캐릭터 머리·머리 위 말풍선이 화면 밖으로 잘려 나갔다(IMG_0756).
+  // · 그래서 어떤 경우든 #app을 지금 보이는 영역(window.visualViewport의 offsetTop~height)에
+  //   딱 맞춘다. 앱이 보이는 영역에 맞으면 키보드 겹침값(--kb-inset)은 0이 되고, 입력바는
+  //   앱 아래 끝에서 6px 위 = 키보드 바로 위에 앉는다(독 높이 --dock-h를 중복 가산하지 않는다).
+  // · 평상시(키보드 없음)에는 인라인 스타일을 지워 CSS(top:0, height:100dvh)로 돌린다.
   const viewport = window.visualViewport;
   let keyboardFrame = 0;
+  let tallestView = Math.round(window.innerHeight) || 0;
+  let nativeKeyboard = 0; // iOS 앱(Capacitor)이 알려 주는 키보드 높이
+
+  function applyViewport() {
+    const innerH = Math.round(window.innerHeight);
+    tallestView = Math.max(tallestView, innerH);
+    // 문서(웹뷰 스크롤)가 키보드 위로 밀려 올라갔으면 먼저 제자리로 되돌린다.
+    if (window.scrollY || document.scrollingElement?.scrollTop) window.scrollTo(0, 0);
+
+    let top = 0;
+    let height = innerH;
+    if (viewport) {
+      const shown = Math.round(viewport.height);
+      const offset = Math.max(0, Math.round(viewport.offsetTop));
+      if (shown < innerH - 80) {
+        // 사파리: 보이는 높이만 키보드 위로 줄어든다.
+        top = offset;
+        height = shown;
+      } else if (offset > 0) {
+        // iOS WKWebView: 화면이 위로 밀려 올라갔다 — 지금 보이는 띠에 앱을 다시 앉힌다.
+        top = offset;
+        height = Math.max(220, innerH - offset);
+      }
+    }
+    // 웹뷰 틀은 아직 그대로인데 키보드 높이만 알려진 경우(iOS 앱) — 그만큼 줄인다.
+    if (nativeKeyboard > 0 && innerH > tallestView - 40) {
+      height = Math.min(height, Math.max(220, innerH - nativeKeyboard));
+    }
+
+    const fit = top > 0 || height < innerH;
+    app.style.top = fit ? top + 'px' : '';
+    app.style.height = fit ? height + 'px' : '';
+    app.style.bottom = fit ? 'auto' : '';
+
+    const appBottom = app.getBoundingClientRect().bottom;
+    const keyboardTop = viewport ? viewport.offsetTop + viewport.height : innerH;
+    const inset = Math.max(0, Math.round(appBottom - keyboardTop));
+    app.style.setProperty('--kb-inset', inset + 'px');
+    app.style.setProperty('--chat-kb', inset + 'px');
+  }
 
   function syncKeyboard() {
     cancelAnimationFrame(keyboardFrame);
-    keyboardFrame = requestAnimationFrame(() => {
-      const appBottom = app.getBoundingClientRect().bottom;
-      const keyboardTop = viewport ? viewport.offsetTop + viewport.height : window.innerHeight;
-      const inset = Math.max(0, Math.round(appBottom - keyboardTop));
-      app.style.setProperty('--kb-inset', inset + 'px');
-      app.style.setProperty('--chat-kb', inset + 'px');
-    });
+    keyboardFrame = requestAnimationFrame(applyViewport);
   }
 
   function setTyping(on) {
@@ -747,6 +784,8 @@ export function startChat({ room = 'IREN' } = {}) {
       delete app.dataset.typing;
     }
     syncKeyboard();
+    // 키보드가 다 올라온 뒤 한 번 더 — iOS는 애니메이션이 끝난 뒤에야 최종 높이를 알려 준다.
+    setTimeout(syncKeyboard, 340);
   }
 
   const onTypingStart = () => setTyping(true);
@@ -758,6 +797,23 @@ export function startChat({ room = 'IREN' } = {}) {
 
   viewport?.addEventListener('resize', syncKeyboard);
   viewport?.addEventListener('scroll', syncKeyboard);
+  window.addEventListener('resize', syncKeyboard);
+  window.addEventListener('orientationchange', syncKeyboard);
+
+  // iOS 앱(Capacitor Keyboard 플러그인) — 키보드 높이를 직접 받아 두고, 폼 보조 바(^ v ✓)를 끈다.
+  const nativeKeys = window.Capacitor?.Plugins?.Keyboard;
+  if (nativeKeys) {
+    nativeKeys.addListener?.('keyboardWillShow', (info) => {
+      nativeKeyboard = Math.round(Number(info?.keyboardHeight) || 0);
+      syncKeyboard();
+      setTimeout(syncKeyboard, 300);
+    });
+    nativeKeys.addListener?.('keyboardWillHide', () => {
+      nativeKeyboard = 0;
+      syncKeyboard();
+    });
+    try { nativeKeys.setAccessoryBarVisible?.({ isVisible: false }); } catch { /* 플러그인 없음 */ }
+  }
 
   paintHead();
   setBadge(0);
@@ -775,12 +831,17 @@ export function startChat({ room = 'IREN' } = {}) {
       if (state.offRoom) { try { state.offRoom(); } catch { /* ignore */ } }
       viewport?.removeEventListener('resize', syncKeyboard);
       viewport?.removeEventListener('scroll', syncKeyboard);
+      window.removeEventListener('resize', syncKeyboard);
+      window.removeEventListener('orientationchange', syncKeyboard);
       input.removeEventListener('focus', onTypingStart);
       input.removeEventListener('blur', onTypingEnd);
       nameInput?.removeEventListener('focus', onTypingStart);
       nameInput?.removeEventListener('blur', onTypingEnd);
       cancelAnimationFrame(keyboardFrame);
       delete app.dataset.typing;
+      app.style.top = '';
+      app.style.height = '';
+      app.style.bottom = '';
     },
   };
 }
